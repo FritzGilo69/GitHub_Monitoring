@@ -1,0 +1,60 @@
+package com.fritz.gilomonitor.github
+
+import retrofit2.HttpException
+
+data class GitHubAuthDiagnostics(
+    val valid: Boolean,
+    val login: String?,
+    val scopes: List<String>,
+    val acceptedScopes: List<String>,
+    val rateLimitRemaining: String?,
+    val message: String
+)
+
+suspend fun inspectGitHubToken(api: GitHubApi): GitHubAuthDiagnostics {
+    return try {
+        val response = api.authenticatedUser()
+        val headers = response.headers()
+        if (!response.isSuccessful) {
+            response.errorBody()?.close()
+            GitHubAuthDiagnostics(
+                valid = false,
+                login = null,
+                scopes = emptyList(),
+                acceptedScopes = emptyList(),
+                rateLimitRemaining = headers["X-RateLimit-Remaining"],
+                message = when (response.code()) {
+                    401 -> "GitHub rejected this token. It may be expired, revoked, or incorrect."
+                    403 -> "GitHub denied account access. Check organization policy and token permissions."
+                    else -> "GitHub token validation failed (HTTP ${response.code()})."
+                }
+            )
+        } else {
+            val body = response.body()?.string().orEmpty()
+            val login = Regex("\\"login\\"\\s*:\\s*\\"([^\\"]+)\\"")
+                .find(body)?.groupValues?.getOrNull(1)
+            val scopes = headers["X-OAuth-Scopes"].orEmpty()
+                .split(',').map(String::trim).filter(String::isNotEmpty)
+            val accepted = headers["X-Accepted-OAuth-Scopes"].orEmpty()
+                .split(',').map(String::trim).filter(String::isNotEmpty)
+            GitHubAuthDiagnostics(
+                valid = true,
+                login = login,
+                scopes = scopes,
+                acceptedScopes = accepted,
+                rateLimitRemaining = headers["X-RateLimit-Remaining"],
+                message = if (scopes.isEmpty()) {
+                    "Token is valid. GitHub did not expose classic OAuth scopes; fine-grained token permissions must be checked in GitHub settings."
+                } else {
+                    "Token is valid. Reported classic scopes: ${scopes.joinToString()}."
+                }
+            )
+        }
+    } catch (e: HttpException) {
+        GitHubAuthDiagnostics(false, null, emptyList(), emptyList(), null,
+            "GitHub token validation failed (HTTP ${e.code()}).")
+    } catch (e: Exception) {
+        GitHubAuthDiagnostics(false, null, emptyList(), emptyList(), null,
+            "Could not reach GitHub to validate the token: ${e.message ?: "network error"}.")
+    }
+}
