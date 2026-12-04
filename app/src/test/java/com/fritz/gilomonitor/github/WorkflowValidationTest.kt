@@ -1,5 +1,6 @@
 package com.fritz.gilomonitor.github
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +24,7 @@ class WorkflowValidationTest {
         assertFalse(WorkflowValidation.supportsManualDispatch("on: [push, pull_request]"))
     }
 
-    @Test fun blocksRequiredManualInputs() {
+    @Test fun parsesRequiredOptionalAndDefaultInputs() {
         val yaml = """
             on:
               workflow_dispatch:
@@ -31,12 +32,45 @@ class WorkflowValidationTest {
                   flavor:
                     description: Build flavor
                     required: true
+                    default: demo
+                  publish:
+                    required: false
+                    type: boolean
+                    default: false
             jobs:
               build:
                 runs-on: ubuntu-latest
         """.trimIndent()
-        assertTrue(WorkflowValidation.hasRequiredDispatchInputs(yaml))
-        assertFalse(WorkflowValidation.hasRequiredDispatchInputs("on:\n  workflow_dispatch:\njobs:\n  build:"))
+        val inputs = WorkflowValidation.dispatchInputs(yaml)
+        assertEquals(2, inputs.size)
+        assertEquals("flavor", inputs[0].name)
+        assertTrue(inputs[0].required)
+        assertEquals("Build flavor", inputs[0].description)
+        assertEquals("demo", inputs[0].defaultValue)
+        assertEquals("boolean", inputs[1].type)
+        assertFalse(inputs[1].required)
+    }
+
+    @Test fun parsesChoiceOptionsAndDefault() {
+        val yaml = """
+            on:
+              workflow_dispatch:
+                inputs:
+                  environment:
+                    type: choice
+                    options:
+                      - staging
+                      - production
+                    default: staging
+        """.trimIndent()
+        val input = WorkflowValidation.dispatchInputs(yaml).single()
+        assertEquals(listOf("staging", "production"), input.options)
+        assertEquals("staging", input.defaultValue)
+    }
+
+    @Test fun noManualDispatchInputsForPushOnlyWorkflow() {
+        assertFalse(WorkflowValidation.supportsManualDispatch("on:\n  push:\n    branches: [main]"))
+        assertTrue(WorkflowValidation.dispatchInputs("on:\n  push:\n    branches: [main]").isEmpty())
     }
 
     @Test fun requiresGradleApkTaskAndUploadedArtifact() {
