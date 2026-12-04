@@ -63,6 +63,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var newIssueTitle by remember { mutableStateOf("") }
     var newIssueBody by remember { mutableStateOf("") }
     var issueSubmitting by remember { mutableStateOf(false) }
+    var selectedPr by remember { mutableStateOf<PullRequestDetail?>(null) }
+    var prLoading by remember { mutableStateOf(false) }
 
     suspend fun load() {
         if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
@@ -313,9 +315,24 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         Text("Pull requests (" + pullRequests.size + ")", style = MaterialTheme.typography.titleMedium)
                         if (pullRequests.isEmpty()) Text("No pull requests returned.", style = MaterialTheme.typography.bodySmall)
                         pullRequests.take(8).forEach { pr ->
-                            TextButton(onClick = { pr.html_url?.let { uri.openUri(it) } }) {
+                            Column(Modifier.fillMaxWidth()) {
                                 Text("#" + pr.number + "  " + pr.title + " · " + pr.state +
-                                    (if (pr.draft) " · Draft" else "") + " · " + (pr.head?.ref ?: "?") + " → " + (pr.base?.ref ?: "?"))
+                                    (if (pr.draft) " · Draft" else "") + " · " + (pr.head?.ref ?: "?") + " → " + (pr.base?.ref ?: "?"),
+                                    style = MaterialTheme.typography.bodySmall)
+                                Row {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            prLoading = true
+                                            try {
+                                                val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                                                selectedPr = api.pullRequestDetail(parts[0], parts[1], pr.number)
+                                            } catch (t: Throwable) {
+                                                error = t.message ?: "Unable to load pull request details"
+                                            } finally { prLoading = false }
+                                        }
+                                    }) { Text("Review details") }
+                                    pr.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("GitHub") } }
+                                }
                             }
                         }
                         Divider()
@@ -479,6 +496,29 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 }) { Text("Confirm") }
             },
             dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Go back") } }
+        )
+    }
+    selectedPr?.let { pr ->
+        AlertDialog(
+            onDismissRequest = { selectedPr = null },
+            title = { Text("Pull request #${pr.number}") },
+            text = {
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(pr.title, style = MaterialTheme.typography.titleMedium)
+                    Text("State: ${pr.state} · ${if (pr.draft) "Draft" else "Ready for review"}")
+                    Text("Mergeable: ${pr.mergeable?.toString() ?: "not reported"} · ${pr.mergeable_state ?: "unknown"}")
+                    Text("${pr.commits} commits · ${pr.changed_files} files · +${pr.additions} / -${pr.deletions}")
+                    Text("${pr.comments} comments · ${pr.review_comments} review comments")
+                    Divider()
+                    Text(pr.body?.takeIf { it.isNotBlank() } ?: "No description provided.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pr.html_url?.let { uri.openUri(it) } }) { Text("Open on GitHub") }
+            },
+            dismissButton = { TextButton(onClick = { selectedPr = null }) { Text("Close") } }
         )
     }
     if (createIssueDialog) AlertDialog(
