@@ -643,16 +643,20 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             val yaml = if (definition.encoding.equals("base64", true)) {
                                 Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
                             } else definition.content
-                            val supportsDispatch = Regex("""(?m)^\\s{2,}workflow_dispatch\\s*:""").containsMatchIn(yaml) ||
-                                Regex("""(?m)^on\\s*:\\s*\\[[^]]*workflow_dispatch[^]]*]""").containsMatchIn(yaml)
+                            val workflowLines = yaml.lines()
+                            val dispatchIndex = workflowLines.indexOfFirst { it.trim() == "workflow_dispatch:" }
+                            val supportsDispatch = dispatchIndex >= 0 ||
+                                workflowLines.any { it.trimStart().startsWith("on: [") && it.contains("workflow_dispatch") }
                             if (!supportsDispatch) {
                                 dispatchMessage = "This workflow does not declare workflow_dispatch, so GitHub cannot run it manually."
                                 return@launch
                             }
-                            val dispatchSection = yaml.substringAfter("workflow_dispatch:", "")
-                            val requiredInputs = Regex("""(?m)^\\s{4,}[A-Za-z0-9_-]+\\s*:\\s*\\n\\s{6,}required\\s*:\\s*true""")
-                                .containsMatchIn(dispatchSection)
-                            if (requiredInputs) {
+                            val dispatchInputs = if (dispatchIndex >= 0) {
+                                workflowLines.drop(dispatchIndex + 1)
+                                    .takeWhile { it.isBlank() || it.startsWith("    ") || it.startsWith("\\t") }
+                                    .joinToString("\\n")
+                            } else ""
+                            if (dispatchInputs.contains("required: true")) {
                                 dispatchMessage = "This workflow requires manual inputs. GitMon blocked dispatch because the quick action does not collect those inputs yet."
                                 return@launch
                             }
