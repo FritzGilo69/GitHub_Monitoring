@@ -1,6 +1,10 @@
 package com.fritz.gilomonitor
 
 import android.content.Context
+import android.app.DownloadManager
+import android.net.Uri
+import android.os.Environment
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -157,7 +161,20 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             style = MaterialTheme.typography.labelSmall)
                                     }
                                     artifact.archive_download_url?.let { link ->
-                                        TextButton(onClick = { uri.openUri(link) }) { Text("Download") }
+                                        TextButton(onClick = {
+                                            runCatching {
+                                                val token = TokenStore(context).getToken()
+                                                val request = DownloadManager.Request(Uri.parse(link))
+                                                    .setTitle("${artifact.name}.zip")
+                                                    .setDescription("Downloading GitHub Actions artifact")
+                                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                                    .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "${artifact.name}.zip")
+                                                token?.takeIf { it.isNotBlank() }?.let { request.addRequestHeader("Authorization", "Bearer $it") }
+                                                val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                                manager.enqueue(request)
+                                            }.onSuccess { Toast.makeText(context, "Artifact download started", Toast.LENGTH_SHORT).show() }
+                                                .onFailure { Toast.makeText(context, it.message ?: "Download failed", Toast.LENGTH_LONG).show() }
+                                        }) { Text("Download") }
                                     }
                                 }
                             }
