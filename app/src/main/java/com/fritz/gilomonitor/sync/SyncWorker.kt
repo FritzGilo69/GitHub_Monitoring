@@ -23,15 +23,30 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val parts = fullName.split("/")
             if (parts.size != 2) continue
             try {
-                api.repository(parts[0], parts[1])
-                val run = api.runs(parts[0], parts[1], perPage = 1).workflow_runs.firstOrNull()
+                val repository = api.repository(parts[0], parts[1])
+                val branchKey = "branch:$fullName"
+                val branch = prefs.getString(branchKey, null) ?: repository.default_branch
+                prefs.edit().putString(branchKey, branch).apply()
+                val run = api.runs(parts[0], parts[1], perPage = 1, branch = branch).workflow_runs.firstOrNull()
                 val state = run?.let { normalizeState(it.status, it.conclusion).name } ?: "NO_RECENT_BUILDS"
-                prefs.edit().putString("state:$fullName", state).putString("run:$fullName", run?.html_url).apply()
+                prefs.edit().apply {
+                    putString("state:$fullName", state)
+                    putString("branch:$fullName", branch)
+                    putString("run:$fullName", run?.html_url)
+                    putString("run_name:$fullName", run?.name ?: run?.display_title)
+                    putString("run_sha:$fullName", run?.head_sha)
+                    putString("run_message:$fullName", run?.head_commit?.message)
+                    putLong("run_id:$fullName", run?.id ?: 0L)
+                    putString("run_updated:$fullName", run?.updated_at)
+                    putString("run_conclusion:$fullName", run?.conclusion)
+                    putString("repo_visibility:$fullName", if (repository.`private`) "Private" else "Public")
+                }.apply()
                 states += state
             } catch (e: retrofit2.HttpException) {
                 failures++
                 if (e.code() == 401 || e.code() == 403) authRequired = true
-                prefs.edit().putString("state:$fullName", if (e.code() == 401 || e.code() == 403) "AUTH_REQUIRED" else "SYNC_ERROR").apply()
+                prefs.edit().putString("state:$fullName",
+                    if (e.code() == 401 || e.code() == 403) "AUTH_REQUIRED" else "SYNC_ERROR").apply()
             } catch (_: Exception) {
                 failures++
                 prefs.edit().putString("state:$fullName", "OFFLINE").apply()
@@ -46,7 +61,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             failures > 0 -> "Sync issue"
             else -> "No recent builds"
         }
-        applicationContext.getSharedPreferences("gitmon_tile", Context.MODE_PRIVATE).edit().putString("status", aggregate).apply()
+        applicationContext.getSharedPreferences("gitmon_tile", Context.MODE_PRIVATE)
+            .edit().putString("status", aggregate).putLong("updated_at", System.currentTimeMillis()).apply()
         GitMonTileService.requestRefresh(applicationContext)
         if (failures > 0 && states.isEmpty()) Result.retry() else Result.success()
     }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.fritz.gilomonitor.data.RepositoryStore
@@ -41,6 +42,8 @@ private fun GitMonTheme(content: @Composable () -> Unit) {
 @Composable
 private fun Dashboard() {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val cache = context.getSharedPreferences("gitmon_repositories", android.content.Context.MODE_PRIVATE)
     var repositories by remember { mutableStateOf(RepositoryStore.all(context)) }
     var adding by remember { mutableStateOf(false) }
     var authOpen by remember { mutableStateOf(false) }
@@ -84,11 +87,26 @@ private fun Dashboard() {
                 }
             } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(repositories, key = { it }) { name ->
+                    val state = RepositoryStore.state(context, name)
+                    val branch = cache.getString("branch:$name", "main") ?: "main"
+                    val runName = cache.getString("run_name:$name", null)
+                    val sha = cache.getString("run_sha:$name", null)
+                    val url = cache.getString("run:$name", null)
                     Card(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = MaterialTheme.typography.titleMedium)
-                                Text(RepositoryStore.state(context, name).replace('_', ' '), style = MaterialTheme.typography.bodySmall)
+                                Text("Branch: $branch", style = MaterialTheme.typography.labelSmall)
+                                Text(state.replace('_', ' '), color = when (state) {
+                                    "FAILED" -> MaterialTheme.colorScheme.error
+                                    "PASSED" -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }, style = MaterialTheme.typography.bodyMedium)
+                                runName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                sha?.let { Text(it.take(10), style = MaterialTheme.typography.labelSmall) }
+                                if (!url.isNullOrBlank()) TextButton(onClick = { uriHandler.openUri(url) }) {
+                                    Text("Open workflow on GitHub")
+                                }
                             }
                             TextButton(onClick = { RepositoryStore.remove(context, name); reload() }) { Text("Remove") }
                         }
@@ -113,7 +131,7 @@ private fun Dashboard() {
         onDismissRequest = { authOpen = false; token = "" },
         title = { Text("GitHub access token") },
         text = { Column {
-            Text("Use a fine-grained personal access token with read-only access to the repositories and Actions data you want to monitor. Public repositories do not require a token.")
+            Text("Use a fine-grained personal access token with read-only access to repositories and Actions data. Public repositories do not require a token.")
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(token, { token = it }, label = { Text("Personal access token") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true)
