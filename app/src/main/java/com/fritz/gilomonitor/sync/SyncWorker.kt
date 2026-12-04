@@ -10,6 +10,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.fritz.gilomonitor.MainActivity
+import com.fritz.gilomonitor.data.GitMonDatabase
+import com.fritz.gilomonitor.data.SyncHistoryEntity
 import com.fritz.gilomonitor.R
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -53,6 +55,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = applicationContext.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE)
+        val historyDao = GitMonDatabase.get(applicationContext).syncHistoryDao()
+        suspend fun recordSync(repository: String, status: String, detail: String) {
+            historyDao.insert(SyncHistoryEntity(repository = repository, status = status, detail = detail.take(500)))
+        }
+        // Keep the local history bounded without discarding recent diagnostics.
+        historyDao.deleteBefore(System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000)
         val names = prefs.getStringSet("names", emptySet()).orEmpty().toList()
         val token = runCatching { TokenStore(applicationContext).getToken() }.getOrNull()
         var failures = 0
@@ -112,6 +120,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     putString("repo_visibility:$fullName", if (repository.`private`) "Private" else "Public")
                 }.apply()
                 states += aggregateState
+                recordSync(fullName, aggregateState, "Checked " + branchResults.size + " branch(es): " + branchResults.count { it.second == "FAILED" } + " failed, " + branchResults.count { it.second == "BUILDING" } + " running.")
             } catch (cancelled: CancellationException) {
                 // WorkManager cancellation must stop promptly and must never be persisted as OFFLINE.
                 throw cancelled
@@ -139,11 +148,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     else -> "SYNC_ERROR"
                 }
                 prefs.edit().putString("state:$fullName", state).apply()
+                recordSync(fullName, state, "GitHub API returned HTTP " + e.code() + ": " + e.message().take(350))
                 states += state
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 failures++
                 retryableFailures++
                 prefs.edit().putString("state:$fullName", "OFFLINE").apply()
+                recordSync(fullName, "OFFLINE", e.message ?: e.javaClass.simpleName)
                 states += "OFFLINE"
             }
         }
