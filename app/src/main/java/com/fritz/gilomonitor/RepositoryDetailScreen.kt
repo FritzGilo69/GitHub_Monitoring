@@ -75,6 +75,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var explorerQuery by remember { mutableStateOf("") }
     var explorerKindFilter by remember { mutableStateOf("All") }
     var workflows by remember { mutableStateOf<List<WorkflowInfo>>(emptyList()) }
+    var apkWorkflows by remember { mutableStateOf<List<WorkflowInfo>>(emptyList()) }
+    var apkWorkflowScanLoading by remember { mutableStateOf(false) }
+    var apkWorkflowScanError by remember { mutableStateOf<String?>(null) }
     var pendingDispatch by remember { mutableStateOf<WorkflowInfo?>(null) }
     var pendingDispatchIsApk by remember { mutableStateOf(false) }
     var dispatchMessage by remember { mutableStateOf<String?>(null) }
@@ -147,16 +150,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var previewLoading by remember { mutableStateOf(false) }
     val installSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val selected = pendingApkUri
-        pendingApkUri = null
         if (selected != null) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()) {
+                pendingApkUri = null
                 runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW)
+                    context.startActivity(Intent(Intent.ACTION_INSTALL_PACKAGE)
                         .setDataAndType(selected, "application/vnd.android.package-archive")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.onFailure { Toast.makeText(context, "Unable to open APK installer: ${it.message}", Toast.LENGTH_LONG).show() }
+                }.onFailure { Toast.makeText(context, "Unable to open APK installer: \${it.message}", Toast.LENGTH_LONG).show() }
             } else {
-                Toast.makeText(context, "Allow GitMon to install unknown apps, then select the APK again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Permission was not granted. Allow GitMon to install unknown apps, then return here and tap Install APK again.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -478,7 +481,39 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         Text("Android project detected", style = MaterialTheme.typography.titleMedium)
                         Text("Gradle wrapper, build configuration, and app module found. Build using this repository's GitHub Actions workflow.", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { androidBuildPicker = true }, enabled = workflows.isNotEmpty()) { Text("Build APK") }
+                            Button(onClick = {
+                                androidBuildPicker = true
+                                apkWorkflowScanLoading = true
+                                apkWorkflowScanError = null
+                                apkWorkflows = emptyList()
+                                scope.launch {
+                                    try {
+                                        val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                                        val eligible = mutableListOf<WorkflowInfo>()
+                                        workflows.forEach { workflow ->
+                                            try {
+                                                val definition = api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), branch)
+                                                val yaml = if (definition.encoding.equals("base64", true)) {
+                                                    Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
+                                                } else definition.content
+                                                if (WorkflowValidation.supportsManualDispatch(yaml) &&
+                                                    WorkflowValidation.buildsAndroidApkArtifact(yaml)) eligible += workflow
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Throwable) {
+                                                // Unreadable or ineligible workflow; do not offer it as an APK build.
+                                            }
+                                        }
+                                        apkWorkflows = eligible
+                                        if (eligible.isEmpty()) apkWorkflowScanError =
+                                            "No workflow on this branch both supports workflow_dispatch and uploads an Android APK artifact."
+                                    } catch (failure: Throwable) {
+                                        apkWorkflowScanError = failure.message ?: "Unable to inspect repository workflows."
+                                    } finally {
+                                        apkWorkflowScanLoading = false
+                                    }
+                                }
+                            }, enabled = workflows.isNotEmpty()) { Text("Build APK") }
                             OutlinedButton(onClick = { apkInstaller.launch(arrayOf("application/vnd.android.package-archive")) }) { Text("Install APK") }
                         }
                         Text("Install APK opens Android's file picker to select an APK already downloaded to this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1121,8 +1156,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         title = { Text("Choose Android build workflow") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text("Choose a workflow that supports manual dispatch and builds an Android APK artifact. GitMon will prompt for required inputs before dispatching.", style = MaterialTheme.typography.bodySmall)
-                workflows.forEach { workflow ->
+                Text("Only workflows verified to support manual dispatch and upload an Android APK are listed.", style = MaterialTheme.typography.bodySmall)
+                if (apkWorkflowScanLoading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Inspecting workflow definitions…", style = MaterialTheme.typography.labelSmall)
+                }
+                apkWorkflowScanError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                apkWorkflows.forEach { workflow ->
                     TextButton(onClick = { androidBuildPicker = false; pendingDispatchIsApk = true; pendingDispatch = workflow }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
                             Text(workflow.name)
