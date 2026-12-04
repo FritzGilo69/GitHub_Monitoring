@@ -5,6 +5,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import retrofit2.Retrofit
 import retrofit2.Response
 import retrofit2.converter.moshi.MoshiConverterFactory
+import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.POST
@@ -36,6 +37,9 @@ data class WorkflowJob(
 )
 data class WorkflowStep(val name: String?, val status: String?, val conclusion: String?, val number: Int?)
 data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
+data class WorkflowInfo(val id: Long, val name: String, val path: String, val state: String, val html_url: String?)
+data class WorkflowsResponse(val total_count: Int, val workflows: List<WorkflowInfo> = emptyList())
+data class WorkflowDispatchRequest(val ref: String, val inputs: Map<String, String> = emptyMap())
 data class GitHubContent(
     val name: String, val path: String, val type: String, val size: Long = 0,
     val html_url: String?, val download_url: String?, val git_url: String?
@@ -80,6 +84,12 @@ interface GitHubApi {
     suspend fun commits(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("sha") branch: String? = null, @Query("per_page") perPage: Int = 10,
         @Query("page") page: Int = 1): List<CommitInfo>
+    @GET("repos/{owner}/{repo}/actions/workflows")
+    suspend fun workflows(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 100): WorkflowsResponse
+    @POST("repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches")
+    suspend fun dispatchWorkflow(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("workflow_id") workflowId: Long, @Body request: WorkflowDispatchRequest): Response<Unit>
     @GET("repos/{owner}/{repo}/actions/runs")
     suspend fun runs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("per_page") perPage: Int = 10, @Query("page") page: Int = 1,
