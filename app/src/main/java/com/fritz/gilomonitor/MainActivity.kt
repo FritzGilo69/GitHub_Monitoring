@@ -106,6 +106,9 @@ private fun Dashboard() {
                     val jobCount = cache.getInt("job_count:$name", 0)
                     val failedJobCount = cache.getInt("job_failed_count:$name", 0)
                     val failedJobNames = cache.getString("job_failed_names:$name", "").orEmpty()
+                    val artifactCount = cache.getInt("artifact_count:$name", 0)
+                    val artifactNames = cache.getString("artifact_names:$name", "").orEmpty()
+                    val commitMessage = cache.getString("run_message:$name", null)
                     Card(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
@@ -117,11 +120,22 @@ private fun Dashboard() {
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }, style = MaterialTheme.typography.bodyMedium)
                                 runName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                commitMessage?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 if (jobCount > 0) {
                                     Text("$jobCount jobs · $failedJobCount failed",
                                         color = if (failedJobCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.labelSmall)
                                     if (failedJobNames.isNotBlank()) Text(failedJobNames, style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (artifactCount > 0) {
+                                    Text("$artifactCount downloadable artifact(s)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary)
+                                    if (artifactNames.isNotBlank()) Text(artifactNames,
+                                        style = MaterialTheme.typography.labelSmall)
                                 }
                                 sha?.let { Text(it.take(10), style = MaterialTheme.typography.labelSmall) }
                                 if (!url.isNullOrBlank()) TextButton(onClick = { uriHandler.openUri(url) }) {
