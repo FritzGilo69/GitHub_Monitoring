@@ -90,6 +90,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var artifactJobs by remember { mutableStateOf<Map<Long, Job>>(emptyMap()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
     var runDetailsRequestId by remember { mutableIntStateOf(0) }
+    var runDetailsLoading by remember { mutableStateOf(false) }
     var issueDetailsRequestId by remember { mutableIntStateOf(0) }
     var prDetailsRequestId by remember { mutableIntStateOf(0) }
     var compareBranch by remember { mutableStateOf<String?>(null) }
@@ -258,6 +259,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         sectionWarnings = emptyList()
         explorerRequestId++
         runDetailsRequestId++
+        runDetailsLoading = false
         issueDetailsRequestId++
         prDetailsRequestId++
         explorerLoading = false
@@ -594,12 +596,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 }, style = MaterialTheme.typography.labelMedium)
                         }
                         run.head_commit?.message?.lineSequence()?.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
                                 scope.launch {
                                     val requestId = ++runDetailsRequestId
                                     expandedRun = if (expanded) null else run.id
                                     jobs = emptyList(); artifacts = emptyList()
+                                    runDetailsLoading = !expanded
                                     if (!expanded) {
                                         try {
                                             val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
@@ -610,21 +614,30 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                 artifacts = loadedArtifacts
                                             }
                                         } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (t: Throwable) { error = t.message ?: "Unable to load run details" }
+                                            throw cancelled
+                                        } catch (t: Throwable) {
+                                            if (requestId == runDetailsRequestId) error = t.message ?: "Unable to load run details"
+                                        } finally {
+                                            if (requestId == runDetailsRequestId) runDetailsLoading = false
+                                        }
                                     }
                                 }
                             }) { Text(if (expanded) "Hide details" else "Inspect jobs & artifacts") }
                             run.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("GitHub") } }
                             if (run.status == "in_progress" || run.status == "queued") TextButton(onClick = { pendingAction = run.id to "cancel" }) { Text("Cancel run") }
-                            if (run.conclusion == "failure" || run.conclusion == "timed_out") {
+                            }
+                            if (run.status == "in_progress" || run.status == "queued") Row {
+                                TextButton(onClick = { pendingAction = run.id to "cancel" }) { Text("Cancel run") }
+                            }
+                            if (run.conclusion == "failure" || run.conclusion == "timed_out") Row {
                                 TextButton(onClick = { pendingAction = run.id to "rerun_failed" }) { Text("Rerun failed jobs") }
                                 TextButton(onClick = { pendingAction = run.id to "rerun" }) { Text("Rerun all") }
                             }
                         }
                         if (expanded) {
                             Divider()
-                            if (jobs.isEmpty()) Text("No jobs found for this run.", style = MaterialTheme.typography.bodySmall)
+                            if (runDetailsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (!runDetailsLoading && jobs.isEmpty()) Text("No jobs found for this run.", style = MaterialTheme.typography.bodySmall)
                             jobs.forEach { job ->
                                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))) {
