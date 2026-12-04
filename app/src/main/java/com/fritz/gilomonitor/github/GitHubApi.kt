@@ -23,7 +23,8 @@ data class WorkflowRun(
     val run_attempt: Int?, val event: String?, val actor: GitHubActor?,
     val head_branch: String?, val head_sha: String?, val status: String?,
     val conclusion: String?, val html_url: String?, val run_started_at: String?,
-    val created_at: String?, val updated_at: String?, val head_commit: HeadCommit?
+    val created_at: String?, val updated_at: String?, val head_commit: HeadCommit?,
+    val workflow_id: Long? = null
 )
 data class GitHubActor(val login: String?)
 data class HeadCommit(val id: String?, val message: String?)
