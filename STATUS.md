@@ -7,8 +7,10 @@ This is an engineering progress ledger, not a release-readiness claim.
 - Android Gradle project and application ID `com.fritz.gilomonitor`.
 - Compose dark-first dashboard and basic repository add/remove.
 - Arbitrary GitHub `owner/repository` or HTTPS repository URL input.
-- GitHub REST calls for repository metadata, branches, commits, Actions runs, jobs, and artifacts.
+- GitHub REST calls for repository metadata, branches, commits, Actions runs, jobs, artifacts, workflows, issues, pull requests, releases, languages, contributors, check runs, and root directory contents.
 - Workflow status normalization that does not classify neutral/skipped as failure.
+- Confirmed workflow operations: cancel active runs, rerun failed jobs, rerun complete runs, and manually dispatch discovered workflows on the selected branch.
+- Repository root file listing with links to inspect files and directories on GitHub.
 - Latest run summary and best-effort job outcome summary persisted locally and displayed with a direct GitHub run link.
 - Manual refresh and unique periodic WorkManager scheduling (15-minute minimum, subject to Android deferral).
 - Native Quick Settings TileService declaration, status projection, and tap-to-refresh/open behavior.
