@@ -412,43 +412,76 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
     )
     if (authOpen) AlertDialog(
-        onDismissRequest = { authOpen = false; token = "" },
-        title = { Text("GitHub access token") },
-        text = { Column {
-            Text("Use a fine-grained token with Metadata: read and Contents: read for repository data; Actions: read to monitor workflows and Actions: write to dispatch, cancel, or rerun workflows; Issues: write to create issues. Pull request and release browsing needs read access. Public read-only monitoring may work without a token.")
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(token, { token = it; authDiagnostic = null }, label = { Text("Personal access token") },
-                visualTransformation = PasswordVisualTransformation(), singleLine = true)
-            TextButton(enabled = !validatingAuth && (token.isNotBlank() || connected), onClick = {
-                val candidate = token.takeIf { it.isNotBlank() } ?: runCatching { TokenStore(context).getToken() }.getOrNull().orEmpty()
+        onDismissRequest = { if (!validatingAuth) { authOpen = false; token = "" } },
+        title = { Text("Connect GitHub") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Paste a GitHub Personal Access Token. For public repository monitoring, use Metadata: read-only and Actions: read-only if you want workflow monitoring. Add other permissions only for features you use.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it.trim(); authDiagnostic = null },
+                    label = { Text("Personal access token") },
+                    placeholder = { Text("github_pat_… or ghp_…") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    enabled = !validatingAuth,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                authDiagnostic?.let { diagnostic ->
+                    Surface(color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                        Text(diagnostic, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (validatingAuth) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("Contacting GitHub and checking the token…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (connected) Text("A token is currently saved on this device.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        confirmButton = {
+            Button(enabled = token.isNotBlank() && !validatingAuth, onClick = {
+                val candidate = token.trim()
                 validatingAuth = true
-                authDiagnostic = "Checking credentials with GitHub…"
+                authDiagnostic = "Checking token with GitHub…"
                 scope.launch {
                     val result = inspectGitHubToken(GitHubApiFactory.create(candidate))
-                    authDiagnostic = buildString {
-                        append(result.message)
-                        result.login?.let { append("\nAccount: ").append(it) }
-                        if (result.acceptedScopes.isNotEmpty()) append("\nEndpoint accepted scopes: ").append(result.acceptedScopes.joinToString())
-                        result.rateLimitRemaining?.let { append("\nAPI requests remaining: ").append(it) }
+                    if (result.valid) {
+                        val saved = runCatching { TokenStore(context).saveToken(candidate); true }.getOrDefault(false)
+                        connected = saved
+                        if (saved) {
+                            authDiagnostic = "Verified" + (result.login?.let { " as @$it" } ?: "") + ". Token saved securely."
+                            message = "GitHub connected. Repository sync queued."
+                            authOpen = false
+                            token = ""
+                            SyncScheduler.refresh(context)
+                        } else {
+                            authDiagnostic = "GitHub accepted the token, but GitMon could not save it securely. Check device security storage and try again."
+                        }
+                    } else {
+                        authDiagnostic = result.message + "\nThe token was not saved."
                     }
                     validatingAuth = false
                 }
-            }) { Text(if (validatingAuth) "Validating…" else "Validate token and permissions") }
-            authDiagnostic?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (connected) TextButton(onClick = {
-                runCatching { TokenStore(context).clearToken() }
-                connected = false; token = ""; authOpen = false
-                message = "GitHub token cleared"
-            }) { Text("Disconnect") }
-        } },
-        confirmButton = { TextButton(onClick = {
-            val saved = runCatching { TokenStore(context).saveToken(token); true }.getOrDefault(false)
-            connected = saved
-            message = if (saved) "Token encrypted and saved" else "Unable to save token securely"
-            token = ""; authOpen = false
-            if (saved) SyncScheduler.refresh(context)
-        }) { Text("Save securely") } },
-        dismissButton = { TextButton(onClick = { authOpen = false; token = "" }) { Text("Cancel") } }
+            }) { Text(if (validatingAuth) "Verifying…" else "Verify and connect") }
+        },
+        dismissButton = {
+            Row {
+                if (connected) TextButton(enabled = !validatingAuth, onClick = {
+                    runCatching { TokenStore(context).clearToken() }
+                    connected = false; token = ""; authOpen = false
+                    message = "GitHub token disconnected"
+                }) { Text("Disconnect") }
+                TextButton(enabled = !validatingAuth, onClick = { authOpen = false; token = "" }) { Text("Cancel") }
+            }
+        }
     )
 }
 
