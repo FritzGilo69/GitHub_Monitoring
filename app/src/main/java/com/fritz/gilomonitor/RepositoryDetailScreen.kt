@@ -42,7 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import java.time.Instant
 
 private suspend fun awaitDispatchedWorkflowRun(
     api: GitHubApi,
