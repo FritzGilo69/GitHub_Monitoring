@@ -51,7 +51,16 @@ private fun Dashboard() {
     var token by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf(runCatching { TokenStore(context).isConnected() }.getOrDefault(false)) }
     var message by remember { mutableStateOf<String?>(null) }
-    fun reload() { repositories = RepositoryStore.all(context) }
+    var refreshVersion by remember { mutableIntStateOf(0) }
+    DisposableEffect(cache) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "names") repositories = RepositoryStore.all(context)
+            refreshVersion++
+        }
+        cache.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { cache.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    fun reload() { repositories = RepositoryStore.all(context); refreshVersion++ }
     Scaffold(
         topBar = { TopAppBar(title = { Column {
             Text("GitMon")
@@ -67,6 +76,8 @@ private fun Dashboard() {
         } }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            @Suppress("UNUSED_VARIABLE")
+            val currentRefreshVersion = refreshVersion
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricCard("Repositories", repositories.size.toString(), Modifier.weight(1f))
                 MetricCard("Running", repositories.count { RepositoryStore.state(context, it) == "BUILDING" }.toString(), Modifier.weight(1f))
