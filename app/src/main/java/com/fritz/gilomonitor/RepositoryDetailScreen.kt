@@ -97,6 +97,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var prReviews by remember { mutableStateOf<List<PullRequestReviewInfo>>(emptyList()) }
     var prFiles by remember { mutableStateOf<List<PullRequestFileInfo>>(emptyList()) }
     var prLoading by remember { mutableStateOf(false) }
+    var branchPage by remember { mutableIntStateOf(1) }
     var issuePage by remember { mutableIntStateOf(1) }
     var pullRequestPage by remember { mutableIntStateOf(1) }
     var releasePage by remember { mutableIntStateOf(1) }
@@ -104,6 +105,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var contributorPage by remember { mutableIntStateOf(1) }
     var runPage by remember { mutableIntStateOf(1) }
     var loadingMore by remember { mutableStateOf<String?>(null) }
+    var hasMoreBranches by remember { mutableStateOf(true) }
     var hasMoreIssues by remember { mutableStateOf(true) }
     var hasMorePullRequests by remember { mutableStateOf(true) }
     var hasMoreReleases by remember { mutableStateOf(true) }
@@ -170,6 +172,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         try {
             val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
             when (section) {
+                "branches" -> {
+                    val page = branchPage + 1
+                    val next = api.branches(parts[0], parts[1], perPage = 100, page = page)
+                    branches = (branches + next).distinctBy { it.name }
+                    branchPage = page
+                    hasMoreBranches = next.size == 100
+                }
                 "issues" -> {
                     val page = issuePage + 1
                     val response = api.issues(parts[0], parts[1], perPage = 30, page = page)
@@ -237,8 +246,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 branch = repoInfo.default_branch
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
-            val loadedBranches = api.branches(parts[0], parts[1])
+            val loadedBranches = api.branches(parts[0], parts[1], perPage = 100, page = 1)
             branches = loadedBranches
+            branchPage = 1
+            hasMoreBranches = loadedBranches.size == 100
             if (loadedBranches.isNotEmpty() && loadedBranches.none { it.name == branch }) {
                 branch = loadedBranches.first().name
                 prefs.edit().putString("branch:$repository", branch).apply()
@@ -1173,7 +1184,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         onDismissRequest = { branchPicker = false },
         title = { Text("Select branch") },
         text = {
-            LazyColumn { items(branches, key = { it.name }) { item ->
+            LazyColumn {
+                items(branches, key = { it.name }) { item ->
                 TextButton(onClick = {
                     branch = item.name
                     prefs.edit().putString("branch:$repository", branch).apply()
@@ -1183,7 +1195,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (item.name == branch) "✓  ${item.name}" else item.name)
                 }
-            } }
+                }
+                if (hasMoreBranches) item {
+                    TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("branches") } },
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (loadingMore == "branches") "Loading…" else "Load more branches")
+                    }
+                }
+            }
         },
         confirmButton = { TextButton(onClick = { branchPicker = false }) { Text("Close") } }
     )
