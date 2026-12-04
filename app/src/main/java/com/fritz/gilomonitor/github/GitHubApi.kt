@@ -9,6 +9,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.POST
+import retrofit2.http.PATCH
 import retrofit2.http.Query
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
@@ -54,8 +55,11 @@ data class ContributorInfo(val login: String, val contributions: Int, val avatar
 data class IssueInfo(
     val number: Int, val title: String, val state: String, val html_url: String?,
     val user: GitHubUser?, val comments: Int = 0, val created_at: String?, val updated_at: String?,
-    val pull_request: Map<String, Any?>? = null
+    val body: String? = null, val pull_request: Map<String, Any?>? = null
 )
+data class IssueCommentInfo(val id: Long, val body: String?, val user: GitHubUser?, val created_at: String?)
+data class PullRequestReviewInfo(val id: Long, val state: String?, val body: String?, val user: GitHubUser?, val submitted_at: String?)
+data class PullRequestFileInfo(val filename: String, val status: String?, val additions: Int, val deletions: Int, val patch: String?)
 data class PullRequestInfo(
     val number: Int, val title: String, val state: String, val draft: Boolean = false,
     val html_url: String?, val user: GitHubUser?, val head: PullRef?, val base: PullRef?,
@@ -153,10 +157,25 @@ interface GitHubApi {
     suspend fun createIssue(@Path("owner") owner: String, @Path("repo") repo: String,
         @Body request: CreateIssueRequest): CreatedIssueResponse
 
+    @PATCH("repos/{owner}/{repo}/issues/{issue_number}")
+    suspend fun updateIssue(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("issue_number") number: Int, @Body fields: Map<String, String>): IssueInfo
+    @GET("repos/{owner}/{repo}/issues/{issue_number}/comments")
+    suspend fun issueComments(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("issue_number") number: Int, @Query("per_page") perPage: Int = 30): List<IssueCommentInfo>
+    @POST("repos/{owner}/{repo}/issues/{issue_number}/comments")
+    suspend fun createIssueComment(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("issue_number") number: Int, @Body request: Map<String, String>): IssueCommentInfo
     @GET("repos/{owner}/{repo}/issues")
     suspend fun issues(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("state") state: String = "all", @Query("per_page") perPage: Int = 30,
         @Query("page") page: Int = 1): List<IssueInfo>
+    @GET("repos/{owner}/{repo}/pulls/{pull_number}/reviews")
+    suspend fun pullRequestReviews(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("pull_number") number: Int, @Query("per_page") perPage: Int = 30): List<PullRequestReviewInfo>
+    @GET("repos/{owner}/{repo}/pulls/{pull_number}/files")
+    suspend fun pullRequestFiles(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("pull_number") number: Int, @Query("per_page") perPage: Int = 30): List<PullRequestFileInfo>
     @GET("repos/{owner}/{repo}/pulls/{pull_number}")
     suspend fun pullRequestDetail(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("pull_number") number: Int): PullRequestDetail
