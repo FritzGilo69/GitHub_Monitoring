@@ -59,6 +59,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var pendingAction by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var logTitle by remember { mutableStateOf<String?>(null) }
     var logContent by remember { mutableStateOf<String?>(null) }
+    var createIssueDialog by remember { mutableStateOf(false) }
+    var newIssueTitle by remember { mutableStateOf("") }
+    var newIssueBody by remember { mutableStateOf("") }
+    var issueSubmitting by remember { mutableStateOf(false) }
 
     suspend fun load() {
         if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
@@ -295,7 +299,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Issues (" + issues.size + ")", style = MaterialTheme.typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Issues (" + issues.size + ")", style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { createIssueDialog = true }) { Text("New issue") }
+                        }
                         if (issues.isEmpty()) Text("No open or closed issues returned.", style = MaterialTheme.typography.bodySmall)
                         issues.take(8).forEach { issue ->
                             TextButton(onClick = { issue.html_url?.let { uri.openUri(it) } }) {
@@ -474,6 +481,42 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Go back") } }
         )
     }
+    if (createIssueDialog) AlertDialog(
+        onDismissRequest = { if (!issueSubmitting) createIssueDialog = false },
+        title = { Text("Create GitHub issue") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = newIssueTitle, onValueChange = { newIssueTitle = it },
+                    label = { Text("Issue title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = newIssueBody, onValueChange = { newIssueBody = it },
+                    label = { Text("Description") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                Text("Issue will be created in $repository.", style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = newIssueTitle.isNotBlank() && !issueSubmitting, onClick = {
+                scope.launch {
+                    issueSubmitting = true
+                    try {
+                        val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                        val created = api.createIssue(parts[0], parts[1],
+                            CreateIssueRequest(newIssueTitle.trim(), newIssueBody.trim()))
+                        issues = listOf(IssueInfo(created.number, created.title, "open", created.html_url,
+                            null, 0, null, null)) + issues
+                        newIssueTitle = ""; newIssueBody = ""; createIssueDialog = false
+                        Toast.makeText(context, "Issue #${created.number} created", Toast.LENGTH_LONG).show()
+                        created.html_url?.let { uri.openUri(it) }
+                    } catch (t: Throwable) {
+                        error = when (t) {
+                            is retrofit2.HttpException -> "Issue creation failed (${t.code()}): check token Issues write permission."
+                            else -> t.message ?: "Unable to create issue"
+                        }
+                    } finally { issueSubmitting = false }
+                }
+            }) { Text(if (issueSubmitting) "Creating…" else "Create issue") }
+        },
+        dismissButton = { TextButton(enabled = !issueSubmitting, onClick = { createIssueDialog = false }) { Text("Cancel") } }
+    )
     if (logContent != null) AlertDialog(
         onDismissRequest = { logContent = null; logTitle = null },
         title = { Text(logTitle ?: "Workflow logs") },
