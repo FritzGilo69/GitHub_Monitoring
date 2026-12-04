@@ -140,9 +140,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
         }
     }
-    val androidProject = rootFiles.any { it.name == "gradlew" } &&
-        rootFiles.any { it.name.startsWith("settings.gradle") || it.name.startsWith("build.gradle") } &&
-        rootFiles.any { it.name == "app" && it.type == "dir" }
+    val androidProject = AndroidProjectDetection.isAndroidProject(rootFiles)
     val apkInstaller = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
         if (selected != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
