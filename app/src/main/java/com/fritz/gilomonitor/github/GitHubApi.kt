@@ -46,6 +46,8 @@ data class GitHubContent(
     val html_url: String?, val download_url: String?, val git_url: String?
 )
 data class GitHubUser(val login: String?)
+data class CreateIssueRequest(val title: String, val body: String = "")
+data class CreatedIssueResponse(val number: Int, val title: String, val html_url: String?)
 data class ContributorInfo(val login: String, val contributions: Int, val avatar_url: String?, val html_url: String?)
 data class IssueInfo(
     val number: Int, val title: String, val state: String, val html_url: String?,
@@ -129,6 +131,10 @@ interface GitHubApi {
     @GET("repos/{owner}/{repo}/contributors")
     suspend fun contributors(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("per_page") perPage: Int = 10, @Query("page") page: Int = 1): List<ContributorInfo>
+    @POST("repos/{owner}/{repo}/issues")
+    suspend fun createIssue(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Body request: CreateIssueRequest): CreatedIssueResponse
+
     @GET("repos/{owner}/{repo}/issues")
     suspend fun issues(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("state") state: String = "all", @Query("per_page") perPage: Int = 30,
