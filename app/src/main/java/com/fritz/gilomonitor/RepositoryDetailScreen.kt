@@ -6,6 +6,9 @@ import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import java.util.zip.ZipInputStream
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -54,6 +57,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingAction by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    var logTitle by remember { mutableStateOf<String?>(null) }
+    var logContent by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
         if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
@@ -224,7 +229,35 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                         Text(step.conclusion ?: step.status ?: "—", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
-                                job.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("Open job logs") } }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        logTitle = job.name ?: "Workflow job"
+                                        logContent = "Loading logs…"
+                                        try {
+                                            val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                                            val body = api.jobLogs(parts[0], parts[1], job.id)
+                                            val output = StringBuilder()
+                                            ZipInputStream(body.byteStream()).use { zip ->
+                                                var entry = zip.nextEntry
+                                                val buffer = ByteArray(8192)
+                                                while (entry != null && output.length < 1_000_000) {
+                                                    output.append("\n===== ").append(entry.name).append(" =====\n")
+                                                    var count = zip.read(buffer)
+                                                    while (count > 0 && output.length < 1_000_000) {
+                                                        output.append(String(buffer, 0, count, Charsets.UTF_8))
+                                                        count = zip.read(buffer)
+                                                    }
+                                                    zip.closeEntry()
+                                                    entry = zip.nextEntry
+                                                }
+                                            }
+                                            logContent = output.toString().ifBlank { "No log output was returned." }
+                                            if (output.length >= 1_000_000) logContent += "\n\n[Output truncated at 1 MB]"
+                                        } catch (t: Throwable) {
+                                            logContent = "Unable to load job logs: ${t.message ?: "unknown error"}"
+                                        }
+                                    }
+                                }) { Text("View logs") }
                             }
                             Text("Artifacts", style = MaterialTheme.typography.titleSmall)
                             if (artifacts.isEmpty()) Text("No unexpired artifacts.", style = MaterialTheme.typography.bodySmall)
@@ -441,6 +474,15 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Go back") } }
         )
     }
+    if (logContent != null) AlertDialog(
+        onDismissRequest = { logContent = null; logTitle = null },
+        title = { Text(logTitle ?: "Workflow logs") },
+        text = {
+            Text(logContent.orEmpty(), modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
+        },
+        confirmButton = { TextButton(onClick = { logContent = null; logTitle = null }) { Text("Close") } }
+    )
     if (comparePicker) AlertDialog(
         onDismissRequest = { comparePicker = false },
         title = { Text("Compare with branch") },
