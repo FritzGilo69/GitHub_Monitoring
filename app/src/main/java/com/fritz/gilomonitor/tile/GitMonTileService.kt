@@ -38,7 +38,12 @@ class GitMonTileService : TileService() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        startActivityAndCollapse(pendingIntent)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startActivityAndCollapse(intent)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(pendingIntent)
+        }
     }
 
     companion object {
