@@ -3,9 +3,11 @@ package com.fritz.gilomonitor.github
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import retrofit2.Retrofit
+import retrofit2.Response
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Path
+import retrofit2.http.POST
 import retrofit2.http.Query
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -78,6 +80,16 @@ interface GitHubApi {
     suspend fun runs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("per_page") perPage: Int = 10, @Query("page") page: Int = 1,
         @Query("branch") branch: String? = null): RunsResponse
+
+    @POST("repos/{owner}/{repo}/actions/runs/{run_id}/cancel")
+    suspend fun cancelRun(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("run_id") runId: Long): Response<Unit>
+    @POST("repos/{owner}/{repo}/actions/runs/{run_id}/rerun")
+    suspend fun rerunRun(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("run_id") runId: Long): Response<Unit>
+    @POST("repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs")
+    suspend fun rerunFailedJobs(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("run_id") runId: Long): Response<Unit>
     @GET("repos/{owner}/{repo}/actions/runs/{run_id}/jobs")
     suspend fun jobs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): JobsResponse
