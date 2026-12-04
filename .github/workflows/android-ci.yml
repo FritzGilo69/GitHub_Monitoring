@@ -32,6 +32,13 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Verify APK signature and certificate
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
       - name: Unit tests
         run: gradle --no-daemon test
       - name: Android lint
