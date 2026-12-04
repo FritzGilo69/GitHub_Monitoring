@@ -76,6 +76,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var explorerKindFilter by remember { mutableStateOf("All") }
     var workflows by remember { mutableStateOf<List<WorkflowInfo>>(emptyList()) }
     var pendingDispatch by remember { mutableStateOf<WorkflowInfo?>(null) }
+    var pendingDispatchIsApk by remember { mutableStateOf(false) }
     var dispatchMessage by remember { mutableStateOf<String?>(null) }
     var dispatchInputDialog by remember { mutableStateOf(false) }
     var dispatchInputs by remember { mutableStateOf<List<WorkflowDispatchInput>>(emptyList()) }
@@ -556,7 +557,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     Text(workflow.name, style = MaterialTheme.typography.bodyMedium)
                                     Text(workflow.path + " · " + workflow.state, style = MaterialTheme.typography.labelSmall)
                                 }
-                                TextButton(onClick = { pendingDispatch = workflow }) { Text("Run") }
+                                TextButton(onClick = { pendingDispatchIsApk = false; pendingDispatch = workflow }) { Text("Run") }
                             }
                         }
                     }
@@ -1075,7 +1076,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 Text("GitMon verifies workflow_dispatch and Android APK artifact steps before dispatching. Workflows requiring inputs are blocked until those inputs can be supplied.", style = MaterialTheme.typography.bodySmall)
                 workflows.forEach { workflow ->
-                    TextButton(onClick = { androidBuildPicker = false; pendingDispatch = workflow }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { androidBuildPicker = false; pendingDispatchIsApk = true; pendingDispatch = workflow }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
                             Text(workflow.name)
                             Text(workflow.path, style = MaterialTheme.typography.labelSmall)
@@ -1106,7 +1107,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 dispatchMessage = "This workflow does not declare workflow_dispatch, so GitHub cannot run it manually."
                                 return@launch
                             }
-                            if (androidProject && !WorkflowValidation.buildsAndroidApkArtifact(yaml)) {
+                            if (pendingDispatchIsApk && !WorkflowValidation.buildsAndroidApkArtifact(yaml)) {
                                 dispatchMessage = "This workflow does not clearly build an Android APK and upload it as an Actions artifact."
                                 return@launch
                             }
@@ -1132,7 +1133,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     }
                 }) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { pendingDispatch = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { pendingDispatch = null; pendingDispatchIsApk = false }) { Text("Cancel") } }
         )
     }
     if (dispatchInputDialog) {
