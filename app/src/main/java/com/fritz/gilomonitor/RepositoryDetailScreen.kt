@@ -125,6 +125,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var hasMoreRuns by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var explorerSubTab by remember { mutableIntStateOf(0) }
+    var actionsSubTab by remember { mutableIntStateOf(0) }
+    var communitySubTab by remember { mutableIntStateOf(0) }
     var androidBuildPicker by remember { mutableStateOf(false) }
     var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
     var explorerRequestId by remember { mutableIntStateOf(0) }
@@ -462,7 +464,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
             if (selectedTab == 2) item {
                 ScrollableTabRow(selectedTabIndex = explorerSubTab, edgePadding = 0.dp) {
-                    listOf("Explorer", "Insights", "Commits", "Compare").forEachIndexed { index, label ->
+                    listOf("Files", "Insights", "Commits", "Compare").forEachIndexed { index, label ->
                         Tab(selected = explorerSubTab == index, onClick = { explorerSubTab = index },
                             text = { Text(label) })
                     }
@@ -508,6 +510,19 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 
             if (selectedTab == 1) {
             item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Automation center", style = MaterialTheme.typography.headlineSmall)
+                    Text("Dispatch workflows, inspect execution history, diagnose jobs and manage build artifacts.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ScrollableTabRow(selectedTabIndex = actionsSubTab, edgePadding = 0.dp) {
+                        listOf("Run history", "Workflows").forEachIndexed { index, label ->
+                            Tab(selected = actionsSubTab == index, onClick = { actionsSubTab = index },
+                                text = { Text(label) })
+                        }
+                    }
+                }
+            }
+            if (actionsSubTab == 1) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Run a workflow", style = MaterialTheme.typography.titleMedium)
@@ -526,14 +541,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     }
                 }
             }
-            item { Text("Workflow history", style = MaterialTheme.typography.titleLarge) }
-            if (!loading && runs.isEmpty()) item { Text("No workflow runs found for this branch.") }
-            if (hasMoreRuns) item {
+            if (actionsSubTab == 0) item { Text("Workflow history", style = MaterialTheme.typography.titleLarge) }
+            if (actionsSubTab == 0 && !loading && runs.isEmpty()) item { Text("No workflow runs found for this branch.") }
+            if (actionsSubTab == 0 && hasMoreRuns) item {
                 TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("runs") } }) {
                     Text(if (loadingMore == "runs") "Loading…" else "Load more workflow runs")
                 }
             }
-            items(runs, key = { it.id }) { run ->
+            if (actionsSubTab == 0) items(runs, key = { it.id }) { run ->
                 val expanded = expandedRun == run.id
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) {
@@ -714,10 +729,28 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 
             }
             if (selectedTab == 3) {
-            item { Text("GitHub tools", style = MaterialTheme.typography.titleLarge) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Community & delivery", style = MaterialTheme.typography.headlineSmall)
+                    Text("Track collaboration, code quality and published builds without mixing unrelated lists.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CommunityCount("Issues", issues.size)
+                        CommunityCount("Pull requests", pullRequests.size)
+                        CommunityCount("Releases", releases.size)
+                    }
+                    ScrollableTabRow(selectedTabIndex = communitySubTab, edgePadding = 0.dp) {
+                        listOf("Issues", "Pull requests", "Checks", "Releases").forEachIndexed { index, label ->
+                            Tab(selected = communitySubTab == index, onClick = { communitySubTab = index },
+                                text = { Text(label) })
+                        }
+                    }
+                }
+            }
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (communitySubTab == 0) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Issues (" + issues.size + ")", style = MaterialTheme.typography.titleMedium)
                             TextButton(onClick = { createIssueDialog = true }) { Text("New issue") }
@@ -748,7 +781,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         if (hasMoreIssues) TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("issues") } }) {
                             Text(if (loadingMore == "issues") "Loading…" else "Load more issues")
                         }
-                        Divider()
+                        }
+                        if (communitySubTab == 1) {
                         Text("Pull requests (" + pullRequests.size + ")", style = MaterialTheme.typography.titleMedium)
                         if (pullRequests.isEmpty()) Text("No pull requests returned.", style = MaterialTheme.typography.bodySmall)
                         pullRequests.take(8).forEach { pr ->
@@ -777,7 +811,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         if (hasMorePullRequests) TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("pulls") } }) {
                             Text(if (loadingMore == "pulls") "Loading…" else "Load more pull requests")
                         }
-                        Divider()
+                        }
+                        if (communitySubTab == 2) {
                         Text("Latest commit checks (" + checks.size + ")", style = MaterialTheme.typography.titleMedium)
                         if (checks.isEmpty()) Text("No check runs found for the latest commit.", style = MaterialTheme.typography.bodySmall)
                         checks.forEach { check ->
@@ -788,7 +823,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        Divider()
+                        }
+                        if (communitySubTab == 3) {
                         Text("Releases (" + releases.size + ")", style = MaterialTheme.typography.titleMedium)
                         if (releases.isEmpty()) Text("No releases published.", style = MaterialTheme.typography.bodySmall)
                         releases.take(8).forEach { release ->
@@ -810,6 +846,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         }
                         if (hasMoreReleases) TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("releases") } }) {
                             Text(if (loadingMore == "releases") "Loading…" else "Load more releases")
+                        }
                         }
                     }
                 }
@@ -1345,4 +1382,22 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { branchPicker = false }) { Text("Close") } }
     )
+}
+
+
+@Composable
+private fun CommunityCount(label: String, value: Int) {
+    Surface(
+        modifier = Modifier.weight(1f),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(value.toString(), style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
 }
