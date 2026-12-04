@@ -892,12 +892,103 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     Divider()
                     Text(pr.body?.takeIf { it.isNotBlank() } ?: "No description provided.",
                         style = MaterialTheme.typography.bodySmall)
+                    Divider()
+                    Text("Reviews (${prReviews.size})", style = MaterialTheme.typography.titleSmall)
+                    if (prReviews.isEmpty()) Text("No submitted reviews returned.", style = MaterialTheme.typography.bodySmall)
+                    prReviews.take(10).forEach { review ->
+                        Text("${review.user?.login ?: "Reviewer"} · ${review.state ?: "COMMENTED"}",
+                            style = MaterialTheme.typography.labelMedium)
+                        review.body?.takeIf { it.isNotBlank() }?.let {
+                            Text(it.take(500), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Divider()
+                    Text("Changed files (${prFiles.size})", style = MaterialTheme.typography.titleSmall)
+                    prFiles.take(20).forEach { file ->
+                        Text(file.filename, style = MaterialTheme.typography.bodySmall)
+                        Text("${file.status ?: "changed"} · +${file.additions} / -${file.deletions}",
+                            style = MaterialTheme.typography.labelSmall)
+                        file.patch?.let { Text(it.take(700), style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { pr.html_url?.let { uri.openUri(it) } }) { Text("Open on GitHub") }
             },
             dismissButton = { TextButton(onClick = { selectedPr = null }) { Text("Close") } }
+        )
+    }
+    selectedIssue?.let { issue ->
+        AlertDialog(
+            onDismissRequest = { if (!issueManageLoading) selectedIssue = null },
+            title = { Text("Issue #${issue.number}") },
+            text = {
+                Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(issueEditTitle, { issueEditTitle = it },
+                        label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(issueEditBody, { issueEditBody = it },
+                        label = { Text("Description") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !issueManageLoading && issueEditTitle.isNotBlank(), onClick = {
+                        scope.launch {
+                            issueManageLoading = true
+                            try {
+                                val updated = GitHubApiFactory.create(TokenStore(context).getToken())
+                                    .updateIssue(parts[0], parts[1], issue.number,
+                                        mapOf("title" to issueEditTitle.trim(), "body" to issueEditBody))
+                                issues = issues.map { if (it.number == issue.number) updated else it }
+                                selectedIssue = updated
+                                Toast.makeText(context, "Issue updated", Toast.LENGTH_SHORT).show()
+                            } catch (failure: Throwable) {
+                                error = failure.message ?: "Unable to update issue"
+                            } finally { issueManageLoading = false }
+                        }
+                    }) { Text("Save changes") }
+                    Divider()
+                    Text("Comments (${issueComments.size})", style = MaterialTheme.typography.titleSmall)
+                    if (issueManageLoading && issueComments.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    issueComments.take(15).forEach { comment ->
+                        Text(comment.user?.login ?: "Comment", style = MaterialTheme.typography.labelMedium)
+                        Text(comment.body.orEmpty().take(1200), style = MaterialTheme.typography.bodySmall)
+                        Divider()
+                    }
+                    OutlinedTextField(issueCommentText, { issueCommentText = it },
+                        label = { Text("Add a comment") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(enabled = !issueManageLoading && issueCommentText.isNotBlank(), onClick = {
+                        scope.launch {
+                            issueManageLoading = true
+                            try {
+                                val comment = GitHubApiFactory.create(TokenStore(context).getToken())
+                                    .createIssueComment(parts[0], parts[1], issue.number,
+                                        mapOf("body" to issueCommentText.trim()))
+                                issueComments = issueComments + comment
+                                issueCommentText = ""
+                                issues = issues.map { if (it.number == issue.number) it.copy(comments = it.comments + 1) else it }
+                            } catch (failure: Throwable) {
+                                error = failure.message ?: "Unable to add comment"
+                            } finally { issueManageLoading = false }
+                        }
+                    }) { Text("Post comment") }
+                    if (issueManageLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !issueManageLoading, onClick = {
+                    scope.launch {
+                        issueManageLoading = true
+                        try {
+                            val nextState = if (issue.state == "open") "closed" else "open"
+                            val updated = GitHubApiFactory.create(TokenStore(context).getToken())
+                                .updateIssue(parts[0], parts[1], issue.number, mapOf("state" to nextState))
+                            issues = issues.map { if (it.number == issue.number) updated else it }
+                            selectedIssue = updated
+                        } catch (failure: Throwable) {
+                            error = failure.message ?: "Unable to change issue state"
+                        } finally { issueManageLoading = false }
+                    }
+                }) { Text(if (issue.state == "open") "Close issue" else "Reopen issue") }
+            },
+            dismissButton = { TextButton(enabled = !issueManageLoading, onClick = { selectedIssue = null }) { Text("Done") } }
         )
     }
     if (createIssueDialog) AlertDialog(
