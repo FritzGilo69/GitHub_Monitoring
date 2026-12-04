@@ -1,5 +1,6 @@
 package com.fritz.gilomonitor.tile
 
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -25,12 +26,21 @@ class GitMonTileService : TileService() {
             updateTile()
         }
     }
+
     override fun onClick() {
         super.onClick()
         SyncScheduler.refresh(this)
-        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivityAndCollapse(intent)
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        startActivityAndCollapse(pendingIntent)
     }
+
     companion object {
         fun requestRefresh(context: Context) {
             TileService.requestListeningState(context, ComponentName(context, GitMonTileService::class.java))
