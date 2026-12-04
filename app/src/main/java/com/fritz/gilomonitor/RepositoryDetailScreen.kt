@@ -1,0 +1,195 @@
+package com.fritz.gilomonitor
+
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+import com.fritz.gilomonitor.github.*
+import com.fritz.gilomonitor.security.TokenStore
+import com.fritz.gilomonitor.sync.SyncScheduler
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE) }
+    val parts = remember(repository) { repository.split("/") }
+    var branch by remember { mutableStateOf(prefs.getString("branch:$repository", null) ?: "main") }
+    var branches by remember { mutableStateOf<List<BranchInfo>>(emptyList()) }
+    var runs by remember { mutableStateOf<List<WorkflowRun>>(emptyList()) }
+    var commits by remember { mutableStateOf<List<CommitInfo>>(emptyList()) }
+    var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
+    var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
+    var expandedRun by remember { mutableStateOf<Long?>(null) }
+    var branchPicker by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    suspend fun load() {
+        if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
+        loading = true
+        error = null
+        try {
+            val token = runCatching { TokenStore(context).getToken() }.getOrNull()
+            val api = GitHubApiFactory.create(token)
+            val loadedBranches = api.branches(parts[0], parts[1])
+            branches = loadedBranches
+            if (loadedBranches.isNotEmpty() && loadedBranches.none { it.name == branch }) {
+                branch = loadedBranches.first().name
+                prefs.edit().putString("branch:$repository", branch).apply()
+            }
+            runs = api.runs(parts[0], parts[1], perPage = 20, branch = branch).workflow_runs
+            commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10)
+            expandedRun?.let { id ->
+                jobs = api.jobs(parts[0], parts[1], id).jobs
+                artifacts = api.artifacts(parts[0], parts[1], id).artifacts.filterNot { it.expired }
+            }
+        } catch (t: Throwable) {
+            error = when (t) {
+                is retrofit2.HttpException -> "GitHub API error ${t.code()}: ${t.message()}"
+                else -> t.message ?: "Unable to load repository data"
+            }
+        } finally { loading = false }
+    }
+
+    LaunchedEffect(repository, branch) { load() }
+
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Column { Text(repository); Text("Repository explorer", style = MaterialTheme.typography.labelSmall) } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
+            actions = { IconButton(onClick = { scope.launch { load() } }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") } }
+        )
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Selected branch", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text(branch, style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { branchPicker = true }) { Text("Change branch") }
+                        }
+                        Text("${runs.size} recent workflow runs · ${commits.size} recent commits",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+            item { Text("Workflow history", style = MaterialTheme.typography.titleLarge) }
+            if (!loading && runs.isEmpty()) item { Text("No workflow runs found for this branch.") }
+            items(runs, key = { it.id }) { run ->
+                val expanded = expandedRun == run.id
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(run.name ?: run.display_title ?: "Workflow run", style = MaterialTheme.typography.titleMedium)
+                                Text("#${run.run_number ?: run.id} · ${run.event ?: "unknown event"}",
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text((run.conclusion ?: run.status ?: "unknown").uppercase(),
+                                color = when (run.conclusion) {
+                                    "success" -> MaterialTheme.colorScheme.primary
+                                    "failure" -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }, style = MaterialTheme.typography.labelMedium)
+                        }
+                        run.head_commit?.message?.lineSequence()?.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    expandedRun = if (expanded) null else run.id
+                                    jobs = emptyList(); artifacts = emptyList()
+                                    if (!expanded) {
+                                        try {
+                                            val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                                            jobs = api.jobs(parts[0], parts[1], run.id).jobs
+                                            artifacts = api.artifacts(parts[0], parts[1], run.id).artifacts.filterNot { it.expired }
+                                        } catch (t: Throwable) { error = t.message ?: "Unable to load run details" }
+                                    }
+                                }
+                            }) { Text(if (expanded) "Hide details" else "Inspect jobs & artifacts") }
+                            run.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("GitHub") } }
+                        }
+                        if (expanded) {
+                            Divider()
+                            if (jobs.isEmpty()) Text("No jobs found for this run.", style = MaterialTheme.typography.bodySmall)
+                            jobs.forEach { job ->
+                                Text(job.name ?: "Job", style = MaterialTheme.typography.titleSmall)
+                                Text("${job.conclusion ?: job.status ?: "unknown"} · ${job.steps.size} steps",
+                                    style = MaterialTheme.typography.bodySmall)
+                                job.steps.forEach { step ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${step.number ?: ""}. ${step.name ?: "Step"}", modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Text(step.conclusion ?: step.status ?: "—", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                job.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("Open job logs") } }
+                            }
+                            Text("Artifacts", style = MaterialTheme.typography.titleSmall)
+                            if (artifacts.isEmpty()) Text("No unexpired artifacts.", style = MaterialTheme.typography.bodySmall)
+                            artifacts.forEach { artifact ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(artifact.name, style = MaterialTheme.typography.bodySmall)
+                                        Text("${artifact.size_in_bytes / 1024} KB · expires ${artifact.expires_at ?: "unknown"}",
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    artifact.archive_download_url?.let { link ->
+                                        TextButton(onClick = { uri.openUri(link) }) { Text("Download") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item { Text("Recent commits", style = MaterialTheme.typography.titleLarge) }
+            if (!loading && commits.isEmpty()) item { Text("No commits found for this branch.") }
+            items(commits, key = { it.sha }) { commit ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(commit.commit?.message?.lineSequence()?.firstOrNull() ?: "Commit",
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text("${commit.commit?.author?.name ?: "Unknown author"} · ${commit.sha.take(8)}",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+
+    if (branchPicker) AlertDialog(
+        onDismissRequest = { branchPicker = false },
+        title = { Text("Select branch") },
+        text = {
+            LazyColumn { items(branches, key = { it.name }) { item ->
+                TextButton(onClick = {
+                    branch = item.name
+                    prefs.edit().putString("branch:$repository", branch).apply()
+                    expandedRun = null; jobs = emptyList(); artifacts = emptyList()
+                    branchPicker = false
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (item.name == branch) "✓  ${item.name}" else item.name)
+                }
+            } }
+        },
+        confirmButton = { TextButton(onClick = { branchPicker = false }) { Text("Close") } }
+    )
+}
