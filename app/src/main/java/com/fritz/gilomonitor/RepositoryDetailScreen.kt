@@ -70,6 +70,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var explorerLoading by remember { mutableStateOf(false) }
     var explorerError by remember { mutableStateOf<String?>(null) }
     var explorerQuery by remember { mutableStateOf("") }
+    var explorerKindFilter by remember { mutableStateOf("All") }
     var workflows by remember { mutableStateOf<List<WorkflowInfo>>(emptyList()) }
     var pendingDispatch by remember { mutableStateOf<WorkflowInfo?>(null) }
     var dispatchMessage by remember { mutableStateOf<String?>(null) }
@@ -514,6 +515,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     Text("Automation center", style = MaterialTheme.typography.headlineSmall)
                     Text("Dispatch workflows, inspect execution history, diagnose jobs and manage build artifacts.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkspaceMetric("Runs", runs.size, Modifier.weight(1f))
+                        WorkspaceMetric("Active", runs.count { it.status == "in_progress" || it.status == "queued" }, Modifier.weight(1f))
+                        WorkspaceMetric("Workflows", workflows.size, Modifier.weight(1f))
+                    }
                     ScrollableTabRow(selectedTabIndex = actionsSubTab, edgePadding = 0.dp) {
                         listOf("Run history", "Workflows").forEachIndexed { index, label ->
                             Tab(selected = actionsSubTab == index, onClick = { actionsSubTab = index },
@@ -735,9 +741,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     Text("Track collaboration, code quality and published builds without mixing unrelated lists.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CommunityCount("Issues", issues.size, Modifier.weight(1f))
-                        CommunityCount("Pull requests", pullRequests.size, Modifier.weight(1f))
-                        CommunityCount("Releases", releases.size, Modifier.weight(1f))
+                        WorkspaceMetric("Issues", issues.size, Modifier.weight(1f))
+                        WorkspaceMetric("Pull requests", pullRequests.size, Modifier.weight(1f))
+                        WorkspaceMetric("Releases", releases.size, Modifier.weight(1f))
                     }
                     ScrollableTabRow(selectedTabIndex = communitySubTab, edgePadding = 0.dp) {
                         listOf("Issues", "Pull requests", "Checks", "Releases").forEachIndexed { index, label ->
@@ -910,12 +916,24 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         }
                         OutlinedTextField(value = explorerQuery, onValueChange = { explorerQuery = it },
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
-                            label = { Text("Filter files and folders") })
+                            label = { Text("Search this directory") })
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("All", "Folders", "Files").forEach { filter ->
+                                FilterChip(selected = explorerKindFilter == filter,
+                                    onClick = { explorerKindFilter = filter },
+                                    label = { Text(filter) })
+                            }
+                        }
                         if (explorerLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         explorerError?.let { Text(it, color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall) }
-                        val visibleFiles = explorerFiles.filter { it.name.contains(explorerQuery, ignoreCase = true) }
-                        Text("${visibleFiles.size} of ${explorerFiles.size} entries · branch $branch",
+                        val visibleFiles = explorerFiles.filter { file ->
+                            file.name.contains(explorerQuery, ignoreCase = true) &&
+                                (explorerKindFilter == "All" ||
+                                    (explorerKindFilter == "Folders" && file.type == "dir") ||
+                                    (explorerKindFilter == "Files" && file.type != "dir"))
+                        }
+                        Text("${visibleFiles.size} ${explorerKindFilter.lowercase()} shown · ${explorerFiles.count { it.type == "dir" }} folders · ${explorerFiles.count { it.type != "dir" }} files · $branch",
                             style = MaterialTheme.typography.labelSmall)
                         if (!explorerLoading && visibleFiles.isEmpty()) Text(
                             if (explorerFiles.isEmpty()) "This directory is empty or unavailable."
@@ -926,8 +944,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     if (file.type == "dir") scope.launch { loadExplorer(file.path) }
                                     else previewFile(file)
                                 }.padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(if (file.type == "dir") "📁" else "📄",
-                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text(if (file.type == "dir") "▰" else "▤",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (file.type == "dir") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                                     Column(Modifier.weight(1f)) {
                                         Text(file.name, style = MaterialTheme.typography.bodyMedium)
                                         Text(if (file.type == "dir") "Folder" else "File",
@@ -1386,7 +1405,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 
 
 @Composable
-private fun CommunityCount(label: String, value: Int, modifier: Modifier = Modifier) {
+private fun WorkspaceMetric(label: String, value: Int, modifier: Modifier = Modifier) {
     Surface(
         modifier = Modifier.weight(1f),
         shape = MaterialTheme.shapes.medium,
