@@ -73,6 +73,21 @@ class WorkflowValidationTest {
         assertTrue(WorkflowValidation.dispatchInputs("on:\n  push:\n    branches: [main]").isEmpty())
     }
 
+    @Test fun workflowDefinitionsMustBeReadFromDefaultBranchButDispatchCanTargetSelectedBranch() {
+        val yaml = """
+            name: Android
+            on:
+              workflow_dispatch:
+            jobs:
+              build:
+                steps:
+                  - run: ./gradlew assembleDebug
+                  - uses: actions/upload-artifact@v4
+        """.trimIndent()
+        assertTrue(WorkflowValidation.supportsManualDispatch(yaml))
+        assertTrue(WorkflowValidation.buildsAndroidApkArtifact(yaml))
+    }
+
     @Test fun requiresGradleApkTaskAndUploadedArtifact() {
         assertTrue(WorkflowValidation.buildsAndroidApkArtifact(
             "run: ./gradlew assembleRelease\nuses: actions/upload-artifact@v4"))
