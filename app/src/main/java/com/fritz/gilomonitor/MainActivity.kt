@@ -405,8 +405,13 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         title = { Text("Add repository") },
         text = { OutlinedTextField(input, { input = it }, label = { Text("owner/repository or GitHub URL") }) },
         confirmButton = { TextButton(onClick = {
-            val added = RepositoryStore.add(context, input)
-            message = if (added) "Repository added" else "Invalid or duplicate repository"
+            val normalized = RepositoryStore.normalize(input)
+            val added = normalized != null && RepositoryStore.add(context, input)
+            message = when {
+                normalized == null -> "Enter owner/repository or a valid GitHub repository URL."
+                added -> "Repository $normalized added."
+                else -> "$normalized is already being monitored."
+            }
             if (added) { reload(); SyncScheduler.refresh(context); adding = false; input = "" }
         }) { Text("Add") } },
         dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
