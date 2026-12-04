@@ -31,7 +31,7 @@ suspend fun inspectGitHubToken(api: GitHubApi): GitHubAuthDiagnostics {
             )
         } else {
             val body = response.body()?.string().orEmpty()
-            val login = Regex("\\"login\\"\\s*:\\s*\\"([^\\"]+)\\"")
+            val login = Regex("""\\"login\\"\\s*:\\s*\\"([^\\"]+)\\"""")
                 .find(body)?.groupValues?.getOrNull(1)
             val scopes = headers["X-OAuth-Scopes"].orEmpty()
                 .split(',').map(String::trim).filter(String::isNotEmpty)
