@@ -258,11 +258,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 branch = loadedBranches.first().name
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
-            runs = api.runs(parts[0], parts[1], perPage = 20, page = 1, branch = branch).workflow_runs
+            runs = loadSection("Workflow runs", runs) { api.runs(parts[0], parts[1], perPage = 20, page = 1, branch = branch).workflow_runs }
             runPage = 1
             hasMoreRuns = runs.size == 20
             workflows = loadSection("Workflows", workflows) { api.workflows(parts[0], parts[1]).workflows }
-            commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10, page = 1)
+            commits = loadSection("Commits", commits) { api.commits(parts[0], parts[1], branch = branch, perPage = 10, page = 1) }
             commitPage = 1
             hasMoreCommits = commits.size == 10
             val firstIssuePage = loadSection("Issues", emptyList()) { api.issues(parts[0], parts[1], perPage = 30, page = 1) }
@@ -285,9 +285,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             explorerError = null
             checks = commits.firstOrNull()?.let { sha -> loadSection("Commit checks", checks) { api.checkRuns(parts[0], parts[1], sha.sha).check_runs } } ?: emptyList()
             expandedRun?.let { id ->
-                jobs = api.jobs(parts[0], parts[1], id).jobs
-                artifacts = api.artifacts(parts[0], parts[1], id).artifacts.filterNot { it.expired }
+                jobs = loadSection("Workflow jobs", jobs) { api.jobs(parts[0], parts[1], id).jobs }
+                artifacts = loadSection("Build artifacts", artifacts) {
+                    api.artifacts(parts[0], parts[1], id).artifacts.filterNot { it.expired }
+                }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             error = when (t) {
                 is retrofit2.HttpException -> "GitHub API error ${t.code()}: ${t.message()}"
