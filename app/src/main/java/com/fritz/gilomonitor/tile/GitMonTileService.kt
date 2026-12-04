@@ -1,0 +1,36 @@
+package com.fritz.gilomonitor.tile
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import com.fritz.gilomonitor.MainActivity
+import com.fritz.gilomonitor.R
+
+class GitMonTileService : TileService() {
+    override fun onStartListening() {
+        super.onStartListening()
+        val status = getSharedPreferences("gitmon_tile", Context.MODE_PRIVATE)
+            .getString("status", "No recent builds") ?: "No recent builds"
+        qsTile?.apply {
+            label = "GitMon"
+            subtitle = status
+            state = if (status == "All passed") Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            contentDescription = "GitMon status: $status"
+            icon = Icon.createWithResource(this@GitMonTileService, R.drawable.ic_tile)
+            updateTile()
+        }
+    }
+    override fun onClick() {
+        super.onClick()
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivityAndCollapse(intent)
+    }
+    companion object {
+        fun requestRefresh(context: Context) {
+            TileService.requestListeningState(context, ComponentName(context, GitMonTileService::class.java))
+        }
+    }
+}
