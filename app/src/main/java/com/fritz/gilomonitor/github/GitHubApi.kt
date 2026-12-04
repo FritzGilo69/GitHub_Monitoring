@@ -135,6 +135,9 @@ interface GitHubApi {
     suspend fun rootContents(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("ref") ref: String? = null): List<GitHubContent>
     @GET("repos/{owner}/{repo}/contents/{path}")
+    suspend fun workflowFile(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "path", encoded = true) path: String, @Query("ref") ref: String? = null): WorkflowFileResponse
+    @GET("repos/{owner}/{repo}/contents/{path}")
     suspend fun directoryContents(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path(value = "path", encoded = true) path: String, @Query("ref") ref: String? = null): List<GitHubContent>
     @GET("repos/{owner}/{repo}/languages")
