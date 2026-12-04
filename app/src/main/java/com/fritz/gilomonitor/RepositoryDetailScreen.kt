@@ -624,7 +624,6 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 }
                             }) { Text(if (expanded) "Hide details" else "Inspect jobs & artifacts") }
                             run.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("GitHub") } }
-                            if (run.status == "in_progress" || run.status == "queued") TextButton(onClick = { pendingAction = run.id to "cancel" }) { Text("Cancel run") }
                             }
                             if (run.status == "in_progress" || run.status == "queued") Row {
                                 TextButton(onClick = { pendingAction = run.id to "cancel" }) { Text("Cancel run") }
