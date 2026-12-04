@@ -71,6 +71,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
     var artifactProgress by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var artifactMessages by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
+    var artifactBusy by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
     var compareBranch by remember { mutableStateOf<String?>(null) }
     var compareResult by remember { mutableStateOf<CompareResponse?>(null) }
@@ -478,6 +479,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             OutlinedButton(
                                                 onClick = {
                                                     scope.launch {
+                                                        artifactBusy = artifactBusy + artifact.id
                                                         artifactMessages = artifactMessages + (artifact.id to "Downloading artifact…")
                                                         artifactProgress = artifactProgress + (artifact.id to 0)
                                                         try {
@@ -488,22 +490,42 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                                 artifactProgress = artifactProgress + (artifact.id to progress)
                                                             }
                                                             artifactMessages = artifactMessages + (artifact.id to "Extracting APK…")
+                                                            context.getSharedPreferences("gitmon_artifact_downloads", Context.MODE_PRIVATE)
+                                                                .edit().putString("zip:$repository:${artifact.id}", zip.absolutePath).apply()
                                                             val apk = ArtifactDownloader.extractFirstApk(context, zip)
                                                             if (apk == null) {
-                                                                artifactMessages = artifactMessages + (artifact.id to "Downloaded ZIP contains no APK. The archive is saved in GitMon Downloads.")
+                                                                artifactMessages = artifactMessages + (artifact.id to "Downloaded archive contains no APK. You can share the ZIP archive.")
                                                             } else {
                                                                 context.getSharedPreferences("gitmon_artifact_downloads", Context.MODE_PRIVATE)
-                                                                    .edit().putString("apk:$repository:${artifact.id}", apk.absolutePath)
-                                                                    .putString("zip:$repository:${artifact.id}", zip.absolutePath).apply()
+                                                                    .edit().putString("apk:$repository:${artifact.id}", apk.absolutePath).apply()
                                                                 artifactMessages = artifactMessages + (artifact.id to "APK extracted and ready to install.")
                                                             }
                                                         } catch (failure: Throwable) {
-                                                            artifactMessages = artifactMessages + (artifact.id to (failure.message ?: "Artifact download failed"))
+                                                            artifactProgress = artifactProgress - artifact.id
+                                                            artifactMessages = artifactMessages + (artifact.id to (failure.message ?: "Artifact download failed. Retry is available."))
+                                                        } finally {
+                                                            artifactBusy = artifactBusy - artifact.id
                                                         }
                                                     }
                                                 },
-                                                enabled = artifactProgress[artifact.id] == null || artifactProgress[artifact.id] == 100
+                                                enabled = artifact.id !in artifactBusy
                                             ) { Text(if ((artifactProgress[artifact.id] ?: 100) < 100) "Downloading…" else "Download & extract") }
+                                            val savedZip = context.getSharedPreferences("gitmon_artifact_downloads", Context.MODE_PRIVATE)
+                                                .getString("zip:$repository:${artifact.id}", null)?.let(::File)?.takeIf { it.exists() }
+                                            if (savedZip != null) {
+                                                TextButton(onClick = {
+                                                    runCatching {
+                                                        val archiveUri = FileProvider.getUriForFile(context,
+                                                            "${context.packageName}.fileprovider", savedZip)
+                                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                                            type = "application/zip"
+                                                            putExtra(Intent.EXTRA_STREAM, archiveUri)
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        }
+                                                        context.startActivity(Intent.createChooser(share, "Share GitHub artifact"))
+                                                    }.onFailure { Toast.makeText(context, it.message ?: "Unable to share artifact", Toast.LENGTH_LONG).show() }
+                                                }) { Text("Share ZIP") }
+                                            }
                                             if (installedApk != null) {
                                                 Button(onClick = {
                                                     runCatching {
