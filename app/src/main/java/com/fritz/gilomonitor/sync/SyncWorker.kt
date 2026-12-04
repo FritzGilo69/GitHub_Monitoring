@@ -1,6 +1,16 @@
 package com.fritz.gilomonitor.sync
 
 import android.content.Context
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.fritz.gilomonitor.MainActivity
+import com.fritz.gilomonitor.R
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.fritz.gilomonitor.github.GitHubApiFactory
@@ -12,6 +22,33 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private fun postBuildNotification(repository: String, title: String, message: String) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                applicationContext, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED) return
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(NotificationChannel(
+                "gitmon_build_status", "Build status", NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "GitHub Actions failure and recovery alerts" })
+        }
+        val intent = Intent(applicationContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext, repository.hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(applicationContext, "gitmon_build_status")
+            .setSmallIcon(R.drawable.ic_tile)
+            .setContentTitle("$title · $repository")
+            .setContentText(message)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        manager.notify(repository.hashCode() and 0x7fffffff, notification)
+    }
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = applicationContext.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE)
         val names = prefs.getStringSet("names", emptySet()).orEmpty().toList()
@@ -43,6 +80,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val failedJobs = jobSummary.orEmpty().filter { it.conclusion == "failure" || it.conclusion == "timed_out" }
                     .mapNotNull { it.name }
                 val state = run?.let { normalizeState(it.status, it.conclusion).name } ?: "NO_RECENT_BUILDS"
+                val previousState = prefs.getString("state:$fullName", null)
+                if (state == "FAILED" && previousState != "FAILED") {
+                    postBuildNotification(fullName, "Build failed", "A GitHub Actions run failed on $branch.")
+                } else if (state == "PASSED" && previousState == "FAILED") {
+                    postBuildNotification(fullName, "Build recovered", "The latest GitHub Actions run passed on $branch.")
+                }
                 prefs.edit().apply {
                     putString("state:$fullName", state)
                     putString("branch:$fullName", branch)
