@@ -1012,8 +1012,22 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     val missing = dispatchInputs.firstOrNull {
                         it.required && dispatchInputValues[it.name].isNullOrBlank()
                     }
+                    val invalid = dispatchInputs.firstOrNull { input ->
+                        val value = dispatchInputValues[input.name].orEmpty()
+                        when (input.type.lowercase()) {
+                            "choice" -> value.isNotBlank() && input.options.isNotEmpty() && value !in input.options
+                            "boolean" -> value.isNotBlank() && !value.equals("true", true) && !value.equals("false", true)
+                            else -> false
+                        }
+                    }
                     if (missing != null) {
                         dispatchMessage = "Required workflow input is missing: " + missing.name
+                    } else if (invalid != null) {
+                        dispatchMessage = when (invalid.type.lowercase()) {
+                            "choice" -> "Select one of the declared options for " + invalid.name + ": " + invalid.options.joinToString(", ")
+                            "boolean" -> "Input " + invalid.name + " must be true or false."
+                            else -> "Invalid value for " + invalid.name
+                        }
                     } else {
                         val workflow = dispatchWorkflow
                         if (workflow == null) {
