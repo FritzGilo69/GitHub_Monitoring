@@ -18,6 +18,7 @@ import com.fritz.gilomonitor.github.aggregateTileStatus
 import com.fritz.gilomonitor.github.normalizeState
 import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.tile.GitMonTileService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,11 +70,22 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 prefs.edit().putString(branchKey, branch).apply()
                 val run = api.runs(parts[0], parts[1], perPage = 1, branch = branch).workflow_runs.firstOrNull()
                 val jobSummary = run?.let { latest ->
-                    runCatching { api.jobs(parts[0], parts[1], latest.id).jobs }.getOrNull()
+                    try {
+                        api.jobs(parts[0], parts[1], latest.id).jobs
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
                 val artifacts = run?.let { latest ->
-                    runCatching { api.artifacts(parts[0], parts[1], latest.id).artifacts }
-                        .getOrNull()
+                    try {
+                        api.artifacts(parts[0], parts[1], latest.id).artifacts
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
                 val availableArtifacts = artifacts.orEmpty().filterNot { it.expired }
                 val jobCount = jobSummary?.size ?: 0
@@ -107,6 +119,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     putString("repo_visibility:$fullName", if (repository.`private`) "Private" else "Public")
                 }.apply()
                 states += state
+            } catch (cancelled: CancellationException) {
+                // WorkManager cancellation must stop promptly and must never be persisted as OFFLINE.
+                throw cancelled
             } catch (e: retrofit2.HttpException) {
                 failures++
                 val headers = e.response()?.headers()
