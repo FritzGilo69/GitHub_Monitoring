@@ -11,6 +11,7 @@ import retrofit2.http.Path
 import retrofit2.http.POST
 import retrofit2.http.Query
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import java.util.concurrent.TimeUnit
 
 data class RepoResponse(val full_name: String, val `private`: Boolean, val default_branch: String, val html_url: String?)
@@ -112,6 +113,10 @@ interface GitHubApi {
     @POST("repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs")
     suspend fun rerunFailedJobs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long): Response<Unit>
+    @GET("repos/{owner}/{repo}/actions/jobs/{job_id}/logs")
+    suspend fun jobLogs(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("job_id") jobId: Long): ResponseBody
+
     @GET("repos/{owner}/{repo}/actions/runs/{run_id}/jobs")
     suspend fun jobs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): JobsResponse
