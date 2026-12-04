@@ -31,6 +31,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val branch = prefs.getString(branchKey, null) ?: repository.default_branch
                 prefs.edit().putString(branchKey, branch).apply()
                 val run = api.runs(parts[0], parts[1], perPage = 1, branch = branch).workflow_runs.firstOrNull()
+                val jobSummary = run?.let { latest ->
+                    runCatching { api.jobs(parts[0], parts[1], latest.id).jobs }.getOrNull()
+                }
+                val jobCount = jobSummary?.size ?: 0
+                val failedJobs = jobSummary.orEmpty().filter { it.conclusion == "failure" || it.conclusion == "timed_out" }
+                    .mapNotNull { it.name }
                 val state = run?.let { normalizeState(it.status, it.conclusion).name } ?: "NO_RECENT_BUILDS"
                 prefs.edit().apply {
                     putString("state:$fullName", state)
@@ -42,6 +48,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     putLong("run_id:$fullName", run?.id ?: 0L)
                     putString("run_updated:$fullName", run?.updated_at)
                     putString("run_conclusion:$fullName", run?.conclusion)
+                    putInt("job_count:$fullName", jobCount)
+                    putInt("job_failed_count:$fullName", failedJobs.size)
+                    putString("job_failed_names:$fullName", failedJobs.joinToString(", "))
                     putString("repo_visibility:$fullName", if (repository.`private`) "Private" else "Public")
                 }.apply()
                 states += state

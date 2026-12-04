@@ -103,6 +103,9 @@ private fun Dashboard() {
                     val runName = cache.getString("run_name:$name", null)
                     val sha = cache.getString("run_sha:$name", null)
                     val url = cache.getString("run:$name", null)
+                    val jobCount = cache.getInt("job_count:$name", 0)
+                    val failedJobCount = cache.getInt("job_failed_count:$name", 0)
+                    val failedJobNames = cache.getString("job_failed_names:$name", "").orEmpty()
                     Card(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
@@ -114,6 +117,12 @@ private fun Dashboard() {
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }, style = MaterialTheme.typography.bodyMedium)
                                 runName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                if (jobCount > 0) {
+                                    Text("$jobCount jobs · $failedJobCount failed",
+                                        color = if (failedJobCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall)
+                                    if (failedJobNames.isNotBlank()) Text(failedJobNames, style = MaterialTheme.typography.labelSmall)
+                                }
                                 sha?.let { Text(it.take(10), style = MaterialTheme.typography.labelSmall) }
                                 if (!url.isNullOrBlank()) TextButton(onClick = { uriHandler.openUri(url) }) {
                                     Text("Open workflow on GitHub")

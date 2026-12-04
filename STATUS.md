@@ -9,7 +9,7 @@ This is an engineering progress ledger, not a release-readiness claim.
 - Arbitrary GitHub `owner/repository` or HTTPS repository URL input.
 - GitHub REST calls for repository metadata, branches, commits, Actions runs, jobs, and artifacts.
 - Workflow status normalization that does not classify neutral/skipped as failure.
-- Latest run summary persisted locally and displayed with a direct GitHub run link.
+- Latest run summary and best-effort job outcome summary persisted locally and displayed with a direct GitHub run link.
 - Manual refresh and unique periodic WorkManager scheduling (15-minute minimum, subject to Android deferral).
 - Native Quick Settings TileService declaration, status projection, and tap-to-refresh/open behavior.
 - Encrypted token storage via AndroidX Security Crypto and a token-entry dialog.
@@ -24,7 +24,7 @@ This is an engineering progress ledger, not a release-readiness claim.
 - OAuth Device Flow, token scopes/permission diagnostics, token validation/revocation checks.
 - Multi-branch selection and branch-specific monitor configurations.
 - Complete commit/check-run/commit-status comparison and pagination.
-- Workflow detail, job detail, step detail, log retrieval and bounded log inspection UI.
+- Workflow detail, step detail, log retrieval and bounded log inspection UI (job outcome count is now shown on repository cards).
 - Artifact listing UI, authenticated artifact downloads, archive validation, APK inspection/install handoff.
 - Notification event detection, deduplication, channels, and per-repository controls.
 - ETag/conditional requests, robust rate-limit parsing, retry-after scheduling, and request cancellation.
