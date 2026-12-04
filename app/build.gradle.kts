@@ -6,6 +6,26 @@ plugins {
 }
 android {
     namespace = "com.fritz.gilomonitor"
+    val stableDebugKeystore = rootProject.file(".github/debug-signing.keystore")
+    signingConfigs {
+        create("stableDebug") {
+            if (stableDebugKeystore.exists()) {
+                // CI explicitly uses the checked-in debug keystore, never the runner-generated default.
+                storeFile = stableDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            } else {
+                // Developer machines without the CI key retain the standard local debug signing.
+                initWith(getByName("debug"))
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("stableDebug")
+        }
+    }
     compileSdk = 35
     defaultConfig { applicationId = "com.fritz.gilomonitor"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "1.0.1"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { compose = true; buildConfig = true }
