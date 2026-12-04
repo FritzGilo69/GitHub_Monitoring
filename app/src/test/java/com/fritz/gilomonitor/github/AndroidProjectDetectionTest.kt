@@ -34,4 +34,25 @@ class AndroidProjectDetectionTest {
             entry("gradlew"), entry("settings.gradle"), entry("server", "dir")
         )))
     }
+    @Test fun detectsArbitraryGradleModuleNamesFromSettings() {
+        val modules = AndroidProjectDetection.includedModulePaths(
+            """pluginManagement { repositories { google() } }
+                include(":client", ":features:mobileShell")"""
+        )
+        assertTrue(modules.contains("client"))
+        assertTrue(modules.contains("features/mobileShell"))
+    }
+
+    @Test fun recognizesAndroidApplicationPluginDeclarations() {
+        assertTrue(AndroidProjectDetection.hasAndroidApplicationPlugin(
+            """plugins { id("com.android.application") version "8.9.2" }"""
+        ))
+        assertTrue(AndroidProjectDetection.hasAndroidApplicationPlugin(
+            """plugins { alias(libs.plugins.android.application) }"""
+        ))
+        assertFalse(AndroidProjectDetection.hasAndroidApplicationPlugin(
+            """plugins { id("com.android.library") }"""
+        ))
+    }
+
 }
