@@ -10,6 +10,7 @@ import android.app.DownloadManager
 import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
+import android.util.Base64
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -613,7 +614,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         title = { Text("Choose Android build workflow") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text("Select a workflow that builds this repository. It must support workflow_dispatch.", style = MaterialTheme.typography.bodySmall)
+                Text("GitMon verifies workflow_dispatch and Android APK artifact steps before dispatching. Workflows requiring inputs are blocked until those inputs can be supplied.", style = MaterialTheme.typography.bodySmall)
                 workflows.forEach { workflow ->
                     TextButton(onClick = { androidBuildPicker = false; pendingDispatch = workflow }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
@@ -637,6 +638,32 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     scope.launch {
                         try {
                             val api = GitHubApiFactory.create(TokenStore(context).getToken())
+                            val definition = api.workflowFile(parts[0], parts[1],
+                                Uri.encode(workflow.path, "/"), branch)
+                            val yaml = if (definition.encoding.equals("base64", true)) {
+                                Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
+                            } else definition.content
+                            val supportsDispatch = Regex("""(?m)^\\s{2,}workflow_dispatch\\s*:""").containsMatchIn(yaml) ||
+                                Regex("""(?m)^on\\s*:\\s*\\[[^]]*workflow_dispatch[^]]*]""").containsMatchIn(yaml)
+                            if (!supportsDispatch) {
+                                dispatchMessage = "This workflow does not declare workflow_dispatch, so GitHub cannot run it manually."
+                                return@launch
+                            }
+                            val dispatchSection = yaml.substringAfter("workflow_dispatch:", "")
+                            val requiredInputs = Regex("""(?m)^\\s{4,}[A-Za-z0-9_-]+\\s*:\\s*\\n\\s{6,}required\\s*:\\s*true""")
+                                .containsMatchIn(dispatchSection)
+                            if (requiredInputs) {
+                                dispatchMessage = "This workflow requires manual inputs. GitMon blocked dispatch because the quick action does not collect those inputs yet."
+                                return@launch
+                            }
+                            if (androidProject) {
+                                val buildsApk = Regex("""(?i)(assemble(Debug|Release)|bundle(Debug|Release))""").containsMatchIn(yaml)
+                                val uploadsArtifact = yaml.contains("upload-artifact", ignoreCase = true)
+                                if (!buildsApk || !uploadsArtifact) {
+                                    dispatchMessage = "This workflow does not clearly build an Android APK and upload it as an Actions artifact. Choose a workflow with Gradle assemble/bundle and upload-artifact steps."
+                                    return@launch
+                                }
+                            }
                             val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                 WorkflowDispatchRequest(ref = branch))
                             dispatchMessage = if (response.isSuccessful)
