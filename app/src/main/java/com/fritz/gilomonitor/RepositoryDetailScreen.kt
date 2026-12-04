@@ -172,8 +172,6 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             request()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (failure: Throwable) {
             val detail = if (failure is retrofit2.HttpException) "HTTP ${failure.code()}" else
                 failure.message ?: "request failed"
@@ -241,8 +239,6 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (failure: Throwable) {
             Toast.makeText(context, failure.message ?: "Unable to load more $section", Toast.LENGTH_LONG).show()
         } finally {
@@ -307,8 +303,6 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     api.artifacts(parts[0], parts[1], id).artifacts.filterNot { it.expired }
                 }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
