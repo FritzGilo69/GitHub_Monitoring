@@ -44,6 +44,12 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         try {
             val token = runCatching { TokenStore(context).getToken() }.getOrNull()
             val api = GitHubApiFactory.create(token)
+            val repoInfo = api.repository(parts[0], parts[1])
+            val savedBranch = prefs.getString("branch:$repository", null)
+            if (savedBranch == null && repoInfo.default_branch.isNotBlank()) {
+                branch = repoInfo.default_branch
+                prefs.edit().putString("branch:$repository", branch).apply()
+            }
             val loadedBranches = api.branches(parts[0], parts[1])
             branches = loadedBranches
             if (loadedBranches.isNotEmpty() && loadedBranches.none { it.name == branch }) {
