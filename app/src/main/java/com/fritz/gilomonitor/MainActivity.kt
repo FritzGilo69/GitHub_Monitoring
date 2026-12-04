@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 import com.fritz.gilomonitor.github.GitHubApiFactory
 import com.fritz.gilomonitor.github.inspectGitHubToken
 import com.fritz.gilomonitor.data.RepositoryStore
+import com.fritz.gilomonitor.data.GitMonDatabase
 import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.sync.SyncScheduler
 
@@ -62,6 +64,8 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var repositories by remember { mutableStateOf(RepositoryStore.all(context)) }
     var adding by remember { mutableStateOf(false) }
     var authOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
+    val syncHistory by remember(context) { GitMonDatabase.get(context).syncHistoryDao().observeRecent(100) }.collectAsState(initial = emptyList())
     var input by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf(runCatching { TokenStore(context).isConnected() }.getOrDefault(false)) }
@@ -91,6 +95,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
             Text("GitMon")
             Text("Universal GitHub build monitor", style = MaterialTheme.typography.labelSmall)
         } }, actions = {
+            IconButton(onClick = { historyOpen = true }) { Icon(Icons.Default.History, contentDescription = "Sync history") }
             IconButton(onClick = { authOpen = true }) { Icon(Icons.Default.Key, contentDescription = "GitHub authentication") }
             IconButton(onClick = { SyncScheduler.refresh(context); message = "Sync queued" }) {
                 Icon(Icons.Default.Refresh, contentDescription = "Synchronize now")
@@ -221,6 +226,31 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
             message?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
         }
     }
+    if (historyOpen) AlertDialog(
+        onDismissRequest = { historyOpen = false },
+        title = { Text("Sync history") },
+        text = {
+            if (syncHistory.isEmpty()) Text("No sync history yet. Run a sync to start recording repository health and API errors.")
+            else LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(syncHistory, key = { it.id }) { event ->
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(event.repository, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Text(event.status.replace('_', ' '), color = when (event.status) {
+                                "FAILED", "OFFLINE", "SYNC_ERROR", "AUTH_REQUIRED", "PERMISSION_DENIED" -> MaterialTheme.colorScheme.error
+                                "PASSED" -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(event.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.timestamp)), style = MaterialTheme.typography.labelSmall)
+                    }
+                    HorizontalDivider()
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("Close") } }
+    )
     if (adding) AlertDialog(
         onDismissRequest = { adding = false },
         title = { Text("Add repository") },
