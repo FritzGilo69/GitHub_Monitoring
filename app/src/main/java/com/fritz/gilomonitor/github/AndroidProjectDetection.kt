@@ -1,9 +1,9 @@
 package com.fritz.gilomonitor.github
 
+import android.util.Base64
+
 object AndroidProjectDetection {
-    private val moduleDirectoryNames = setOf(
-        "app", "android", "androidapp", "mobile", "mobileapp"
-    )
+    private val moduleDirectoryNames = setOf("app", "android", "androidapp", "mobile", "mobileapp")
 
     fun isAndroidProject(rootEntries: List<GitHubContent>): Boolean {
         val names = rootEntries.map { it.name }
@@ -16,5 +16,59 @@ object AndroidProjectDetection {
             entry.type == "dir" && entry.name.lowercase() in moduleDirectoryNames
         }
         return hasGradleWrapper && hasGradleRoot && hasAndroidModule
+    }
+
+    fun includedModulePaths(settingsScript: String): List<String> =
+        Regex("""["'](:[A-Za-z0-9_.:-]+)["']""")
+            .findAll(settingsScript)
+            .map { it.groupValues[1].trimStart(':').replace(':', '/') }
+            .filter { it.isNotBlank() && !it.startsWith("../") }
+            .distinct()
+            .toList()
+
+    fun hasAndroidApplicationPlugin(buildScript: String): Boolean {
+        val normalized = buildScript.replace(" ", "").replace("\n", "")
+        return normalized.contains("com.android.application") ||
+            Regex("""alias\(libs\.plugins\.[A-Za-z0-9_.]*android[A-Za-z0-9_.]*application[A-Za-z0-9_.]*\)""",
+                RegexOption.IGNORE_CASE).containsMatchIn(normalized)
+    }
+
+    suspend fun detect(
+        api: GitHubApi,
+        owner: String,
+        repository: String,
+        branch: String,
+        rootEntries: List<GitHubContent>
+    ): Boolean {
+        if (rootEntries.none { it.name == "gradlew" || it.name == "gradlew.bat" }) return false
+        val settingsPath = listOf("settings.gradle.kts", "settings.gradle")
+            .firstOrNull { name -> rootEntries.any { it.name == name } }
+            ?: return isAndroidProject(rootEntries)
+
+        val settingsResponse = runCatching {
+            api.fileContent(owner, repository, settingsPath, branch)
+        }.getOrNull() ?: return isAndroidProject(rootEntries)
+        val settings = decode(settingsResponse.content, settingsResponse.encoding)
+            ?: return isAndroidProject(rootEntries)
+        val modules = includedModulePaths(settings).take(24)
+        if (modules.isEmpty()) return isAndroidProject(rootEntries)
+
+        for (module in modules) {
+            for (fileName in listOf("build.gradle.kts", "build.gradle")) {
+                val response = runCatching {
+                    api.fileContent(owner, repository, "$module/$fileName", branch)
+                }.getOrNull() ?: continue
+                val script = decode(response.content, response.encoding) ?: continue
+                if (hasAndroidApplicationPlugin(script)) return true
+            }
+        }
+        return isAndroidProject(rootEntries)
+    }
+
+    private fun decode(content: String?, encoding: String?): String? {
+        if (content.isNullOrBlank()) return null
+        return if (encoding.equals("base64", ignoreCase = true)) {
+            runCatching { Base64.decode(content, Base64.DEFAULT).toString(Charsets.UTF_8) }.getOrNull()
+        } else content
     }
 }
