@@ -17,8 +17,8 @@ object WorkflowValidation {
     }
 
     fun buildsAndroidApkArtifact(yaml: String): Boolean {
-        val runsGradleApkTask = Regex("""(?i)\\b(assemble(Debug|Release)|bundle(Debug|Release))\\b""")
-            .containsMatchIn(yaml)
+        val runsGradleApkTask = listOf("assembleDebug", "assembleRelease", "bundleDebug", "bundleRelease")
+            .any { yaml.contains(it, ignoreCase = true) }
         return runsGradleApkTask && yaml.contains("upload-artifact", ignoreCase = true)
     }
 }
