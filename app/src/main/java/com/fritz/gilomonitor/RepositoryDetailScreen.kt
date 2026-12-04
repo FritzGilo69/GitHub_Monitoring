@@ -903,7 +903,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         Text("Repository explorer", style = MaterialTheme.typography.titleMedium)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(if (explorerPath.isBlank()) "Root directory" else explorerPath,
-                                modifier = modifier, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (explorerPath.isNotBlank()) {
                                 TextButton(onClick = {
@@ -1407,7 +1407,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 @Composable
 private fun WorkspaceMetric(label: String, value: Int, modifier: Modifier = Modifier) {
     Surface(
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
