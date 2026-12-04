@@ -40,6 +40,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var checks by remember { mutableStateOf<List<CheckRunInfo>>(emptyList()) }
     var languages by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var contributors by remember { mutableStateOf<List<ContributorInfo>>(emptyList()) }
+    var rootFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
     var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
@@ -74,6 +75,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             releases = runCatching { api.releases(parts[0], parts[1]) }.getOrDefault(emptyList())
             languages = runCatching { api.languages(parts[0], parts[1]) }.getOrDefault(emptyMap())
             contributors = runCatching { api.contributors(parts[0], parts[1], perPage = 10) }.getOrDefault(emptyList())
+            rootFiles = runCatching { api.rootContents(parts[0], parts[1], branch) }.getOrDefault(emptyList())
             checks = commits.firstOrNull()?.let { runCatching { api.checkRuns(parts[0], parts[1], it.sha).check_runs }.getOrDefault(emptyList()) } ?: emptyList()
             expandedRun?.let { id ->
                 jobs = api.jobs(parts[0], parts[1], id).jobs
@@ -286,6 +288,28 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     style = MaterialTheme.typography.labelSmall)
                             }
                         }
+                    }
+                }
+            }
+
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Repository files", style = MaterialTheme.typography.titleMedium)
+                        Text("Root directory · " + rootFiles.size + " entries", style = MaterialTheme.typography.labelSmall)
+                        if (rootFiles.isEmpty()) Text("No files available, or GitHub did not return directory contents.",
+                            style = MaterialTheme.typography.bodySmall)
+                        rootFiles.take(30).forEach { file ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { file.html_url?.let { uri.openUri(it) } },
+                                    modifier = Modifier.weight(1f)) {
+                                    Text((if (file.type == "dir") "📁 " else "📄 ") + file.name)
+                                }
+                                if (file.type == "file") Text((file.size / 1024).toString() + " KB",
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Text("Select an entry to inspect it on GitHub.", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
