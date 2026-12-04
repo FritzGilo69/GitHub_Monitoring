@@ -1,6 +1,8 @@
 package com.fritz.gilomonitor
 
 import android.content.Context
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.app.DownloadManager
 import android.net.Uri
 import android.os.Environment
@@ -33,6 +35,12 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE) }
     val parts = remember(repository) { repository.split("/") }
+    val repositoryUrl = "https://github.com/$repository"
+    fun copyValue(label: String, value: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+    }
     var branch by remember { mutableStateOf(prefs.getString("branch:$repository", null) ?: "main") }
     var branches by remember { mutableStateOf<List<BranchInfo>>(emptyList()) }
     var runs by remember { mutableStateOf<List<WorkflowRun>>(emptyList()) }
@@ -118,6 +126,33 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Repository", style = MaterialTheme.typography.titleMedium)
+                        Text(repository, style = MaterialTheme.typography.titleLarge)
+                        Text(repositoryUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { copyValue("Repository name", repository) }) { Text("Copy name") }
+                            TextButton(onClick = { copyValue("Repository URL", repositoryUrl) }) { Text("Copy link") }
+                            TextButton(onClick = {
+                                val compact = buildString {
+                                    appendLine("Repository: $repository")
+                                    appendLine("URL: $repositoryUrl")
+                                    appendLine("Branch: $branch")
+                                    appendLine("Workflow runs: ${runs.size}")
+                                    appendLine("Recent commits: ${commits.size}")
+                                    appendLine("Open issues: ${issues.size}")
+                                    appendLine("Open pull requests: ${pullRequests.size}")
+                                    runs.firstOrNull()?.let { appendLine("Latest workflow: ${it.name ?: it.display_title ?: "Workflow"} — ${it.conclusion ?: it.status ?: "unknown"}") }
+                                    commits.firstOrNull()?.let { appendLine("Latest commit: ${it.sha.take(7)} — ${it.commit.message.lineSequence().firstOrNull().orEmpty()}") }
+                                }.trim()
+                                copyValue("Repository details", compact)
+                            }) { Text("Copy details") }
+                        }
+                    }
+                }
+            }
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
