@@ -50,7 +50,7 @@ private suspend fun awaitDispatchedWorkflowRun(
     repo: String,
     workflowId: Long,
     branch: String,
-    dispatchedAt: String
+    dispatchedAtMillis: Long
 ): WorkflowRun? {
     var latest: WorkflowRun? = null
     repeat(90) {
@@ -58,7 +58,7 @@ private suspend fun awaitDispatchedWorkflowRun(
             .workflow_runs.firstOrNull { run ->
                 run.workflow_id == workflowId &&
                     run.event == "workflow_dispatch" &&
-                    (run.created_at ?: "") >= dispatchedAt
+                    (run.created_at?.let { timestamp -> runCatching { Instant.parse(timestamp).toEpochMilli() }.getOrNull() } ?: 0L) >= dispatchedAtMillis
             }
         if (matchingRun != null) {
             latest = matchingRun
@@ -1274,7 +1274,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             if (inputs.isNotEmpty()) {
                                 dispatchInputDialog = true
                             } else {
-                                val dispatchedAt = Instant.now().toString()
+                                val dispatchedAt = System.currentTimeMillis()
                                 val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                     WorkflowDispatchRequest(ref = branch))
                                 if (response.isSuccessful) {
