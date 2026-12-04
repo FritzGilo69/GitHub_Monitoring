@@ -58,6 +58,7 @@ object ArtifactDownloader {
                         val target = File(directory, "artifact-$artifactId.zip")
                         val temp = File(directory, "artifact-$artifactId.zip.part")
                         val total = body.contentLength()
+                        if (total <= 0L) onProgress(-1)
                         body.byteStream().use { input ->
                             FileOutputStream(temp).use { output ->
                                 val buffer = ByteArray(64 * 1024)
