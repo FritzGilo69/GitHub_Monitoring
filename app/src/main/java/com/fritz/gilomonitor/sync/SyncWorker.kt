@@ -34,6 +34,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val jobSummary = run?.let { latest ->
                     runCatching { api.jobs(parts[0], parts[1], latest.id).jobs }.getOrNull()
                 }
+                val artifacts = run?.let { latest ->
+                    runCatching { api.artifacts(parts[0], parts[1], latest.id).artifacts }
+                        .getOrNull()
+                }
+                val availableArtifacts = artifacts.orEmpty().filterNot { it.expired }
                 val jobCount = jobSummary?.size ?: 0
                 val failedJobs = jobSummary.orEmpty().filter { it.conclusion == "failure" || it.conclusion == "timed_out" }
                     .mapNotNull { it.name }
@@ -51,6 +56,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     putInt("job_count:$fullName", jobCount)
                     putInt("job_failed_count:$fullName", failedJobs.size)
                     putString("job_failed_names:$fullName", failedJobs.joinToString(", "))
+                    putInt("artifact_count:$fullName", availableArtifacts.size)
+                    putString("artifact_names:$fullName", availableArtifacts.joinToString(", ") { it.name })
                     putString("repo_visibility:$fullName", if (repository.`private`) "Private" else "Public")
                 }.apply()
                 states += state
