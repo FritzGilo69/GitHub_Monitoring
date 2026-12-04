@@ -55,6 +55,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var languages by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var contributors by remember { mutableStateOf<List<ContributorInfo>>(emptyList()) }
     var rootFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
+    var explorerFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
+    var explorerPath by remember { mutableStateOf("") }
+    var explorerLoading by remember { mutableStateOf(false) }
+    var explorerError by remember { mutableStateOf<String?>(null) }
+    var explorerQuery by remember { mutableStateOf("") }
     var workflows by remember { mutableStateOf<List<WorkflowInfo>>(emptyList()) }
     var pendingDispatch by remember { mutableStateOf<WorkflowInfo?>(null) }
     var dispatchMessage by remember { mutableStateOf<String?>(null) }
@@ -116,6 +121,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             languages = runCatching { api.languages(parts[0], parts[1]) }.getOrDefault(emptyMap())
             contributors = runCatching { api.contributors(parts[0], parts[1], perPage = 10) }.getOrDefault(emptyList())
             rootFiles = runCatching { api.rootContents(parts[0], parts[1], branch) }.getOrDefault(emptyList())
+            explorerFiles = rootFiles
+            explorerPath = ""
+            explorerError = null
             checks = commits.firstOrNull()?.let { runCatching { api.checkRuns(parts[0], parts[1], it.sha).check_runs }.getOrDefault(emptyList()) } ?: emptyList()
             expandedRun?.let { id ->
                 jobs = api.jobs(parts[0], parts[1], id).jobs
@@ -127,6 +135,24 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 else -> t.message ?: "Unable to load repository data"
             }
         } finally { loading = false }
+    }
+
+    suspend fun loadExplorer(path: String) {
+        explorerLoading = true
+        explorerError = null
+        try {
+            val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+            explorerFiles = if (path.isBlank()) api.rootContents(parts[0], parts[1], branch)
+                else api.directoryContents(parts[0], parts[1], path, branch)
+            explorerPath = path
+        } catch (t: Throwable) {
+            explorerError = when (t) {
+                is retrofit2.HttpException -> "Unable to open folder (${t.code()})"
+                else -> t.message ?: "Unable to open folder"
+            }
+        } finally {
+            explorerLoading = false
+        }
     }
 
     LaunchedEffect(repository, branch) { load() }
@@ -478,22 +504,58 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 
             item {
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Repository files", style = MaterialTheme.typography.titleMedium)
-                        Text("Root directory · " + rootFiles.size + " entries", style = MaterialTheme.typography.labelSmall)
-                        if (rootFiles.isEmpty()) Text("No files available, or GitHub did not return directory contents.",
-                            style = MaterialTheme.typography.bodySmall)
-                        rootFiles.take(30).forEach { file ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton(onClick = { file.html_url?.let { uri.openUri(it) } },
-                                    modifier = Modifier.weight(1f)) {
-                                    Text((if (file.type == "dir") "📁 " else "📄 ") + file.name)
-                                }
-                                if (file.type == "file") Text((file.size / 1024).toString() + " KB",
-                                    style = MaterialTheme.typography.labelSmall)
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Repository explorer", style = MaterialTheme.typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(if (explorerPath.isBlank()) "Root directory" else explorerPath,
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (explorerPath.isNotBlank()) {
+                                TextButton(onClick = {
+                                    val parent = explorerPath.substringBeforeLast('/', "")
+                                    scope.launch { loadExplorer(parent) }
+                                }) { Text("Up") }
                             }
+                            TextButton(onClick = { scope.launch { loadExplorer(explorerPath) } },
+                                enabled = !explorerLoading) { Text("Refresh") }
                         }
-                        Text("Select an entry to inspect it on GitHub.", style = MaterialTheme.typography.labelSmall)
+                        OutlinedTextField(value = explorerQuery, onValueChange = { explorerQuery = it },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("Filter files and folders") })
+                        if (explorerLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        explorerError?.let { Text(it, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall) }
+                        val visibleFiles = explorerFiles.filter { it.name.contains(explorerQuery, ignoreCase = true) }
+                        Text("${visibleFiles.size} of ${explorerFiles.size} entries · branch $branch",
+                            style = MaterialTheme.typography.labelSmall)
+                        if (!explorerLoading && visibleFiles.isEmpty()) Text(
+                            if (explorerFiles.isEmpty()) "This directory is empty or unavailable."
+                            else "No entries match the filter.", style = MaterialTheme.typography.bodySmall)
+                        visibleFiles.sortedWith(compareBy<GitHubContent> { it.type != "dir" }.thenBy { it.name.lowercase() })
+                            .forEach { file ->
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    if (file.type == "dir") scope.launch { loadExplorer(file.path) }
+                                    else file.html_url?.let { uri.openUri(it) }
+                                }.padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(if (file.type == "dir") "📁" else "📄",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(file.name, style = MaterialTheme.typography.bodyMedium)
+                                        Text(if (file.type == "dir") "Folder" else "File",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (file.type == "file") Text(
+                                        if (file.size >= 1024) "${file.size / 1024} KB" else "${file.size} B",
+                                        style = MaterialTheme.typography.labelSmall)
+                                    else Text("Open", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary)
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        Text("Folders open inside GitMon. Files open on GitHub for full source viewing.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
