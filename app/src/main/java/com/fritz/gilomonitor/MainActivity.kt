@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import com.fritz.gilomonitor.github.GitHubApiFactory
-import com.fritz.gilomonitor.github.RepoResponse
+import com.fritz.gilomonitor.github.UserRepositoryInfo
 import com.fritz.gilomonitor.github.inspectGitHubToken
 import com.fritz.gilomonitor.data.RepositoryStore
 import com.fritz.gilomonitor.data.GitMonDatabase
@@ -93,7 +93,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var browseRepositories by remember { mutableStateOf(false) }
     var browseLoading by remember { mutableStateOf(false) }
     var browseError by remember { mutableStateOf<String?>(null) }
-    var accountRepositories by remember { mutableStateOf<List<RepoResponse>>(emptyList()) }
+    var accountRepositories by remember { mutableStateOf<List<UserRepositoryInfo>>(emptyList()) }
     var repositorySearch by remember { mutableStateOf("") }
     var authOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
