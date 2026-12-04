@@ -101,6 +101,12 @@ data class WorkflowArtifact(
 interface GitHubApi {
     @GET("user")
     suspend fun authenticatedUser(): Response<ResponseBody>
+    @GET("user/repos")
+    suspend fun userRepositories(
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+        @Query("sort") sort: String = "updated"
+    ): List<RepoResponse>
     @GET("repos/{owner}/{repo}")
     suspend fun repository(@Path("owner") owner: String, @Path("repo") repo: String): RepoResponse
     @GET("repos/{owner}/{repo}/branches")
