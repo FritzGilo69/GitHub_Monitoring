@@ -24,7 +24,7 @@ object WorkflowValidation {
         val dispatchIndent = lines[dispatchIndex].takeWhile { it == ' ' }.length
         val inputsIndex = (dispatchIndex + 1 until lines.size).firstOrNull { index ->
             val line = lines[index]
-            line.isNotBlank() && line.takeWhile { it == ' ' }.length <= dispatchIndent &&
+            line.isNotBlank() && line.takeWhile { it == ' ' }.length > dispatchIndent &&
                 line.trim() == "inputs:"
         } ?: return emptyList()
         val inputsIndent = lines[inputsIndex].takeWhile { it == ' ' }.length
