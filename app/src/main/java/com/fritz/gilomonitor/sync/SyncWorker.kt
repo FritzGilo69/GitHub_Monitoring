@@ -17,6 +17,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val names = prefs.getStringSet("names", emptySet()).orEmpty().toList()
         val token = runCatching { TokenStore(applicationContext).getToken() }.getOrNull()
         var failures = 0
+        var retryableFailures = 0
         var authRequired = false
         var rateLimited = false
         val states = mutableListOf<String>()
@@ -53,6 +54,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val state = when {
                     isRateLimited -> {
                         rateLimited = true
+                        retryableFailures++
                         "RATE_LIMITED"
                     }
                     e.code() == 401 -> {
@@ -60,12 +62,17 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                         "AUTH_REQUIRED"
                     }
                     e.code() == 403 -> "PERMISSION_DENIED"
+                    e.code() >= 500 -> {
+                        retryableFailures++
+                        "SYNC_ERROR"
+                    }
                     else -> "SYNC_ERROR"
                 }
                 prefs.edit().putString("state:$fullName", state).apply()
                 states += state
             } catch (_: Exception) {
                 failures++
+                retryableFailures++
                 prefs.edit().putString("state:$fullName", "OFFLINE").apply()
                 states += "OFFLINE"
             }
@@ -74,7 +81,6 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         applicationContext.getSharedPreferences("gitmon_tile", Context.MODE_PRIVATE)
             .edit().putString("status", aggregate).putLong("updated_at", System.currentTimeMillis()).apply()
         GitMonTileService.requestRefresh(applicationContext)
-        if (failures > 0 && states.none { it in setOf("BUILDING", "FAILED", "CANCELLED", "PASSED") }) Result.retry()
-        else Result.success()
+        if (retryableFailures > 0) Result.retry() else Result.success()
     }
 }
