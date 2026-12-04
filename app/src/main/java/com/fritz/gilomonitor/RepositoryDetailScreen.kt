@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import android.app.DownloadManager
 import android.net.Uri
 import android.os.Environment
@@ -83,14 +85,38 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var prLoading by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var androidBuildPicker by remember { mutableStateOf(false) }
+    var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
+    var explorerRequestId by remember { mutableIntStateOf(0) }
+    val installSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val selected = pendingApkUri
+        pendingApkUri = null
+        if (selected != null) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()) {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(selected, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure { Toast.makeText(context, "Unable to open APK installer: ${it.message}", Toast.LENGTH_LONG).show() }
+            } else {
+                Toast.makeText(context, "Allow GitMon to install unknown apps, then select the APK again.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val androidProject = rootFiles.any { it.name == "gradlew" } &&
         rootFiles.any { it.name.startsWith("settings.gradle") || it.name.startsWith("build.gradle") } &&
         rootFiles.any { it.name == "app" && it.type == "dir" }
     val apkInstaller = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
-        if (selected != null) runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(selected, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure { Toast.makeText(context, "Unable to open APK installer: ${it.message}", Toast.LENGTH_LONG).show() }
+        if (selected != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                pendingApkUri = selected
+                installSettingsLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")))
+            } else runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(selected, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { Toast.makeText(context, "Unable to open APK installer: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
     }
 
     suspend fun load() {
@@ -138,20 +164,25 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     }
 
     suspend fun loadExplorer(path: String) {
+        val requestId = ++explorerRequestId
         explorerLoading = true
         explorerError = null
         try {
             val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
-            explorerFiles = if (path.isBlank()) api.rootContents(parts[0], parts[1], branch)
-                else api.directoryContents(parts[0], parts[1], path, branch)
-            explorerPath = path
+            val safePath = Uri.encode(path, "/")
+            val result = if (path.isBlank()) api.rootContents(parts[0], parts[1], branch)
+                else api.directoryContents(parts[0], parts[1], safePath, branch)
+            if (requestId == explorerRequestId) {
+                explorerFiles = result
+                explorerPath = path
+            }
         } catch (t: Throwable) {
-            explorerError = when (t) {
+            if (requestId == explorerRequestId) explorerError = when (t) {
                 is retrofit2.HttpException -> "Unable to open folder (${t.code()})"
                 else -> t.message ?: "Unable to open folder"
             }
         } finally {
-            explorerLoading = false
+            if (requestId == explorerRequestId) explorerLoading = false
         }
     }
 
