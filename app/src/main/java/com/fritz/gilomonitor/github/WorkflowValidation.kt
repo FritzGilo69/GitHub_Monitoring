@@ -22,7 +22,12 @@ object WorkflowValidation {
         val dispatchIndex = lines.indexOfFirst { it.trim() == "workflow_dispatch:" }
         if (dispatchIndex < 0) return emptyList()
         val dispatchIndent = lines[dispatchIndex].takeWhile { it == ' ' }.length
-        val inputsIndex = (dispatchIndex + 1 until lines.size).firstOrNull { index ->
+        val dispatchEnd = (dispatchIndex + 1 until lines.size).firstOrNull { index ->
+            val line = lines[index]
+            line.isNotBlank() && !line.trimStart().startsWith("#") &&
+                line.takeWhile { it == ' ' }.length <= dispatchIndent
+        } ?: lines.size
+        val inputsIndex = (dispatchIndex + 1 until dispatchEnd).firstOrNull { index ->
             val line = lines[index]
             line.isNotBlank() && line.takeWhile { it == ' ' }.length > dispatchIndent &&
                 line.trim() == "inputs:"
