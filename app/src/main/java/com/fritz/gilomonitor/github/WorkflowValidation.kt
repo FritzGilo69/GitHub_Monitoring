@@ -75,11 +75,11 @@ object WorkflowValidation {
             val hasApkBuild = steps.any { rawStep ->
                 val step = rawStep as? Map<*, *> ?: return@any false
                 val command = step.stringKey("run")?.toString().orEmpty()
-                val runsGradle = Regex("""(?:^|\\s)(?:\\./)?(?:gradlew|gradle)(?:\\.bat)?(?:\\s|$)""", RegexOption.IGNORE_CASE)
+                val runsGradle = Regex("""(?:^|\s)(?:\./)?(?:gradlew|gradle)(?:\.bat)?(?:\s|$)""", RegexOption.IGNORE_CASE)
                     .containsMatchIn(command)
-                val runsFlutter = Regex("""(?:^|\\s)flutter\\s+build\\s+apk(?:\\s|$)""", RegexOption.IGNORE_CASE)
+                val runsFlutter = Regex("""(?:^|\s)flutter\s+build\s+apk(?:\s|$)""", RegexOption.IGNORE_CASE)
                     .containsMatchIn(command)
-                (runsGradle && Regex("""\\bassemble[A-Za-z0-9_]*\\b""").containsMatchIn(command)) || runsFlutter
+                (runsGradle && Regex("""\bassemble[A-Za-z0-9_]*\b""").containsMatchIn(command)) || runsFlutter
             }
             val uploadsApk = steps.any { rawStep ->
                 val step = rawStep as? Map<*, *> ?: return@any false
