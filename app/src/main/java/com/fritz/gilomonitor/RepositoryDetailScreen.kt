@@ -6,15 +6,15 @@ import android.content.ClipData
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import android.app.DownloadManager
+import androidx.core.content.FileProvider
 import android.net.Uri
-import android.os.Environment
 import android.widget.Toast
 import android.util.Base64
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import java.util.zip.ZipInputStream
+import java.io.File
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -69,6 +69,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var dispatchMessage by remember { mutableStateOf<String?>(null) }
     var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
+    var artifactProgress by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
+    var artifactMessages by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
     var compareBranch by remember { mutableStateOf<String?>(null) }
     var compareResult by remember { mutableStateOf<CompareResponse?>(null) }
@@ -416,30 +418,68 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     }
                                 }) { Text("View logs") }
                             }
-                            Text("Artifacts", style = MaterialTheme.typography.titleSmall)
+                            Text("Build artifacts", style = MaterialTheme.typography.titleSmall)
                             if (artifacts.isEmpty()) Text("No unexpired artifacts.", style = MaterialTheme.typography.bodySmall)
                             artifacts.forEach { artifact ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(artifact.name, style = MaterialTheme.typography.bodySmall)
+                                val savedPath = context.getSharedPreferences("gitmon_artifact_downloads", Context.MODE_PRIVATE)
+                                    .getString("apk:$repository:${artifact.id}", null)
+                                val installedApk = savedPath?.let(::File)?.takeIf { it.exists() }
+                                Card(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(artifact.name, style = MaterialTheme.typography.bodyMedium)
                                         Text("${artifact.size_in_bytes / 1024} KB · expires ${artifact.expires_at ?: "unknown"}",
                                             style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    artifact.archive_download_url?.let { link ->
-                                        TextButton(onClick = {
-                                            runCatching {
-                                                val token = TokenStore(context).getToken()
-                                                val request = DownloadManager.Request(Uri.parse(link))
-                                                    .setTitle("${artifact.name}.zip")
-                                                    .setDescription("Downloading GitHub Actions artifact")
-                                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                                    .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "${artifact.name}.zip")
-                                                token?.takeIf { it.isNotBlank() }?.let { request.addRequestHeader("Authorization", "Bearer $it") }
-                                                val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                                manager.enqueue(request)
-                                            }.onSuccess { Toast.makeText(context, "Artifact download started", Toast.LENGTH_SHORT).show() }
-                                                .onFailure { Toast.makeText(context, it.message ?: "Download failed", Toast.LENGTH_LONG).show() }
-                                        }) { Text("Download") }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        artifactMessages = artifactMessages + (artifact.id to "Downloading artifact…")
+                                                        artifactProgress = artifactProgress + (artifact.id to 0)
+                                                        try {
+                                                            val token = TokenStore(context).getToken()
+                                                            val url = artifact.archive_download_url
+                                                                ?: throw IllegalStateException("Artifact download URL is missing")
+                                                            val zip = ArtifactDownloader.download(context, url, token, artifact.id) { progress ->
+                                                                artifactProgress = artifactProgress + (artifact.id to progress)
+                                                            }
+                                                            artifactMessages = artifactMessages + (artifact.id to "Extracting APK…")
+                                                            val apk = ArtifactDownloader.extractFirstApk(context, zip)
+                                                            if (apk == null) {
+                                                                artifactMessages = artifactMessages + (artifact.id to "Downloaded ZIP contains no APK. The archive is saved in GitMon Downloads.")
+                                                            } else {
+                                                                context.getSharedPreferences("gitmon_artifact_downloads", Context.MODE_PRIVATE)
+                                                                    .edit().putString("apk:$repository:${artifact.id}", apk.absolutePath)
+                                                                    .putString("zip:$repository:${artifact.id}", zip.absolutePath).apply()
+                                                                artifactMessages = artifactMessages + (artifact.id to "APK extracted and ready to install.")
+                                                            }
+                                                        } catch (failure: Throwable) {
+                                                            artifactMessages = artifactMessages + (artifact.id to (failure.message ?: "Artifact download failed"))
+                                                        }
+                                                    }
+                                                },
+                                                enabled = artifactProgress[artifact.id] == null || artifactProgress[artifact.id] == 100
+                                            ) { Text(if ((artifactProgress[artifact.id] ?: 100) < 100) "Downloading…" else "Download & extract") }
+                                            if (installedApk != null) {
+                                                Button(onClick = {
+                                                    runCatching {
+                                                        val apkUri = FileProvider.getUriForFile(context,
+                                                            "${context.packageName}.fileprovider", installedApk)
+                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                                            !context.packageManager.canRequestPackageInstalls()) {
+                                                            pendingApkUri = apkUri
+                                                            installSettingsLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                                Uri.parse("package:${context.packageName}")))
+                                                        } else context.startActivity(Intent(Intent.ACTION_VIEW)
+                                                            .setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                    }.onFailure { Toast.makeText(context, it.message ?: "Unable to install APK", Toast.LENGTH_LONG).show() }
+                                                }) { Text("Install APK") }
+                                            }
+                                        }
+                                        artifactProgress[artifact.id]?.let { progress ->
+                                            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                                        }
+                                        artifactMessages[artifact.id]?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
                                     }
                                 }
                             }
