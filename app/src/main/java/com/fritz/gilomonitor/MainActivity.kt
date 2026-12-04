@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -25,7 +26,11 @@ import com.fritz.gilomonitor.sync.SyncScheduler
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { GitMonTheme { Dashboard() } }
+        setContent { GitMonTheme {
+            var selectedRepository by remember { mutableStateOf<String?>(null) }
+            if (selectedRepository == null) Dashboard(onRepositoryClick = { selectedRepository = it })
+            else RepositoryDetailScreen(repository = selectedRepository!!, onBack = { selectedRepository = null })
+        } }
     }
 }
 
@@ -40,7 +45,7 @@ private fun GitMonTheme(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Dashboard() {
+private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val cache = context.getSharedPreferences("gitmon_repositories", android.content.Context.MODE_PRIVATE)
@@ -109,7 +114,7 @@ private fun Dashboard() {
                     val artifactCount = cache.getInt("artifact_count:$name", 0)
                     val artifactNames = cache.getString("artifact_names:$name", "").orEmpty()
                     val commitMessage = cache.getString("run_message:$name", null)
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(Modifier.fillMaxWidth().clickable { onRepositoryClick(name) }) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = MaterialTheme.typography.titleMedium)
