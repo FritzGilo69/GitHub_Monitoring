@@ -677,8 +677,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             }
                             val dispatchInputs = if (dispatchIndex >= 0) {
                                 workflowLines.drop(dispatchIndex + 1)
-                                    .takeWhile { it.isBlank() || it.startsWith("    ") || it.startsWith("\\t") }
-                                    .joinToString("\\n")
+                                    .takeWhile { it.isBlank() || it.startsWith("    ") || it.startsWith("\t") }
+                                    .joinToString("\n")
                             } else ""
                             if (dispatchInputs.contains("required: true")) {
                                 dispatchMessage = "This workflow requires manual inputs. GitMon blocked dispatch because the quick action does not collect those inputs yet."
