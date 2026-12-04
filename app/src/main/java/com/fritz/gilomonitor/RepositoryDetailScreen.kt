@@ -172,6 +172,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             request()
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Throwable) {
             val detail = if (failure is retrofit2.HttpException) "HTTP ${failure.code()}" else
                 failure.message ?: "request failed"
@@ -237,6 +239,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     hasMoreRuns = next.size == 20
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -305,6 +309,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             error = when (t) {
                 is retrofit2.HttpException -> "GitHub API error ${t.code()}: ${t.message()}"
@@ -337,7 +343,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 val decoded = Base64.decode(response.content, Base64.DEFAULT).toString(Charsets.UTF_8)
                 previewContent = decoded.take(80000)
                 if (decoded.length > 80000) previewError = "Preview truncated at 80,000 characters."
-            } catch (failure: Throwable) {
+            } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
                 previewError = failure.message ?: "Unable to preview file"
             } finally {
                 previewLoading = false
@@ -358,6 +366,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 explorerFiles = result
                 explorerPath = path
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             if (requestId == explorerRequestId) explorerError = when (t) {
                 is retrofit2.HttpException -> "Unable to open folder (${t.code()})"
@@ -585,7 +595,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
                                             jobs = api.jobs(parts[0], parts[1], run.id).jobs
                                             artifacts = api.artifacts(parts[0], parts[1], run.id).artifacts.filterNot { it.expired }
-                                        } catch (t: Throwable) { error = t.message ?: "Unable to load run details" }
+                                        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) { error = t.message ?: "Unable to load run details" }
                                     }
                                 }
                             }) { Text(if (expanded) "Hide details" else "Inspect jobs & artifacts") }
@@ -665,7 +677,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             }
                                             logContent = output.toString().ifBlank { "No log output was returned." }
                                             if (output.length >= 1_000_000) logContent += "\n\n[Output truncated at 1 MB]"
-                                        } catch (t: Throwable) {
+                                        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
                                             logContent = "Unable to load job logs: ${t.message ?: "unknown error"}"
                                         }
                                     }
@@ -707,7 +721,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                                     .edit().putString("apk:$repository:${artifact.id}", apk.absolutePath).apply()
                                                                 artifactMessages = artifactMessages + (artifact.id to "APK extracted and ready to install.")
                                                             }
-                                                        } catch (failure: Throwable) {
+                                                        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
                                                             artifactProgress = artifactProgress - artifact.id
                                                             artifactMessages = artifactMessages + (artifact.id to (failure.message ?: "Artifact download failed. Retry is available."))
                                                         } finally {
@@ -796,7 +812,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             TextButton(onClick = { createIssueDialog = true }) { Text("New issue") }
                         }
                         if (issues.isEmpty()) Text("No open or closed issues returned.", style = MaterialTheme.typography.bodySmall)
-                        issues.take(8).forEach { issue ->
+                        issues.forEach { issue ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
                                     Text("#" + issue.number + "  " + issue.title, style = MaterialTheme.typography.bodySmall)
@@ -825,7 +841,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         if (communitySubTab == 1) {
                         Text("Pull requests (" + pullRequests.size + ")", style = MaterialTheme.typography.titleMedium)
                         if (pullRequests.isEmpty()) Text("No pull requests returned.", style = MaterialTheme.typography.bodySmall)
-                        pullRequests.take(8).forEach { pr ->
+                        pullRequests.forEach { pr ->
                             Column(Modifier.fillMaxWidth()) {
                                 Text("#" + pr.number + "  " + pr.title + " · " + pr.state +
                                     (if (pr.draft) " · Draft" else "") + " · " + (pr.head?.ref ?: "?") + " → " + (pr.base?.ref ?: "?"),
@@ -837,9 +853,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             try {
                                                 val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
                                                 selectedPr = api.pullRequestDetail(parts[0], parts[1], pr.number)
-                                                prReviews = runCatching { api.pullRequestReviews(parts[0], parts[1], pr.number) }.getOrDefault(emptyList())
-                                                prFiles = runCatching { api.pullRequestFiles(parts[0], parts[1], pr.number) }.getOrDefault(emptyList())
-                                            } catch (t: Throwable) {
+                                                prReviews = api.pullRequestReviews(parts[0], parts[1], pr.number)
+                                                prFiles = api.pullRequestFiles(parts[0], parts[1], pr.number)
+                                            } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
                                                 error = t.message ?: "Unable to load pull request details"
                                             } finally { prLoading = false }
                                         }
@@ -867,7 +885,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         if (communitySubTab == 3) {
                         Text("Releases (" + releases.size + ")", style = MaterialTheme.typography.titleMedium)
                         if (releases.isEmpty()) Text("No releases published.", style = MaterialTheme.typography.bodySmall)
-                        releases.take(8).forEach { release ->
+                        releases.forEach { release ->
                             Column {
                                 Text(release.name ?: release.tag_name, style = MaterialTheme.typography.bodyMedium)
                                 Text(release.tag_name + " · " + release.assets.size + " assets" +
@@ -1098,7 +1116,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 else "GitHub rejected dispatch: HTTP " + response.code()
                                 if (response.isSuccessful) load()
                             }
-                        } catch (t: Throwable) {
+                        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
                             dispatchMessage = t.message ?: "Unable to prepare workflow dispatch"
                         }
                     }
@@ -1179,7 +1199,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                         "Workflow dispatch accepted. Refresh workflow history in a few seconds."
                                     else "GitHub rejected dispatch: HTTP " + response.code()
                                     if (response.isSuccessful) load()
-                                } catch (t: Throwable) {
+                                } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
                                     dispatchMessage = t.message ?: "Unable to dispatch workflow"
                                 } finally {
                                     dispatchWorkflow = null
@@ -1216,7 +1238,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             }
                             error = if (response.isSuccessful) "GitHub accepted the workflow action." else "GitHub rejected action: HTTP " + response.code()
                             if (response.isSuccessful) load()
-                        } catch (t: Throwable) {
+                        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
                             error = t.message ?: "Workflow action failed"
                         }
                     }
@@ -1287,7 +1311,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 issues = issues.map { if (it.number == issue.number) updated else it }
                                 selectedIssue = updated
                                 Toast.makeText(context, "Issue updated", Toast.LENGTH_SHORT).show()
-                            } catch (failure: Throwable) {
+                            } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
                                 error = failure.message ?: "Unable to update issue"
                             } finally { issueManageLoading = false }
                         }
@@ -1312,7 +1338,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 issueComments = issueComments + comment
                                 issueCommentText = ""
                                 issues = issues.map { if (it.number == issue.number) it.copy(comments = it.comments + 1) else it }
-                            } catch (failure: Throwable) {
+                            } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
                                 error = failure.message ?: "Unable to add comment"
                             } finally { issueManageLoading = false }
                         }
@@ -1330,7 +1358,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 .updateIssue(parts[0], parts[1], issue.number, mapOf("state" to nextState))
                             issues = issues.map { if (it.number == issue.number) updated else it }
                             selectedIssue = updated
-                        } catch (failure: Throwable) {
+                        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
                             error = failure.message ?: "Unable to change issue state"
                         } finally { issueManageLoading = false }
                     }
@@ -1364,7 +1394,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         newIssueTitle = ""; newIssueBody = ""; createIssueDialog = false
                         Toast.makeText(context, "Issue #${created.number} created", Toast.LENGTH_LONG).show()
                         created.html_url?.let { uri.openUri(it) }
-                    } catch (t: Throwable) {
+                    } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
                         error = when (t) {
                             is retrofit2.HttpException -> "Issue creation failed (${t.code()}): check token Issues write permission."
                             else -> t.message ?: "Unable to create issue"
@@ -1399,7 +1431,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             try {
                                 val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
                                 compareResult = api.compareBranches(parts[0], parts[1], branch, candidate.name)
-                            } catch (t: Throwable) {
+                            } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
                                 error = t.message ?: "Unable to compare branches"
                             } finally { loading = false }
                         }
