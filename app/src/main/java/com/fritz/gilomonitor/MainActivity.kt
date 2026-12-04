@@ -417,7 +417,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Paste a GitHub Personal Access Token. For public repository monitoring, use Metadata: read-only and Actions: read-only if you want workflow monitoring. Add other permissions only for features you use.",
+                    "Use a fine-grained GitHub token scoped to this repository with Metadata: read-only and Contents: read-only to load repository details and files. Add Actions: read-only to monitor workflows. To use Build APK or dispatch/rerun/cancel workflows, Actions must be Read and write. A read-only Actions token cannot start a build.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
