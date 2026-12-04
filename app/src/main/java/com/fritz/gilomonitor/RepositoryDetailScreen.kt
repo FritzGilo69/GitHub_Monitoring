@@ -46,6 +46,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var branchPicker by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var pendingAction by remember { mutableStateOf<Pair<Long, String>?>(null) }
 
     suspend fun load() {
         if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
@@ -147,6 +148,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 }
                             }) { Text(if (expanded) "Hide details" else "Inspect jobs & artifacts") }
                             run.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("GitHub") } }
+                            if (run.status == "in_progress" || run.status == "queued") TextButton(onClick = { pendingAction = run.id to "cancel" }) { Text("Cancel run") }
+                            if (run.conclusion == "failure" || run.conclusion == "timed_out") {
+                                TextButton(onClick = { pendingAction = run.id to "rerun_failed" }) { Text("Rerun failed jobs") }
+                                TextButton(onClick = { pendingAction = run.id to "rerun" }) { Text("Rerun all") }
+                            }
                         }
                         if (expanded) {
                             Divider()
