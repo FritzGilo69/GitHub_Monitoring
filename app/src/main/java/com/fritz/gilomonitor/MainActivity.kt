@@ -91,6 +91,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var authOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    var repositoryToRemove by remember { mutableStateOf<String?>(null) }
     val syncHistory by remember(context) { GitMonDatabase.get(context).syncHistoryDao().observeRecent(100) }.collectAsState(initial = emptyList())
     var input by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
@@ -157,13 +158,13 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         }
     ) { padding ->
         val runningCount = repositories.count { RepositoryStore.state(context, it) == "BUILDING" }
-        val failedCount = repositories.count { RepositoryStore.state(context, it) == "FAILED" }
+        val failedCount = repositories.count { RepositoryStore.state(context, it) in setOf("FAILED", "OFFLINE", "SYNC_ERROR", "AUTH_REQUIRED", "PERMISSION_DENIED") }
         val passedCount = repositories.count { RepositoryStore.state(context, it) == "PASSED" }
         val visibleRepositories = repositories.filter { name ->
             val state = RepositoryStore.state(context, name)
             name.contains(searchQuery, ignoreCase = true) && when (statusFilter) {
                 "Running" -> state == "BUILDING"
-                "Failed" -> state == "FAILED"
+                "Failed" -> state in setOf("FAILED", "OFFLINE", "SYNC_ERROR", "AUTH_REQUIRED", "PERMISSION_DENIED")
                 "Passed" -> state == "PASSED"
                 else -> true
             }
@@ -334,26 +335,28 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                                 if (!url.isNullOrBlank()) TextButton(onClick = { uriHandler.openUri(url) }) { Text("Workflow") }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                    Switch(checked = cache.getBoolean("notifications:$name", true), onCheckedChange = { enabled ->
-                                        cache.edit().putBoolean("notifications:$name", enabled).apply()
-                                        refreshVersion++
-                                    })
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Alerts", style = MaterialTheme.typography.labelMedium)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        Switch(checked = cache.getBoolean("notifications:$name", true), onCheckedChange = { enabled ->
+                                            cache.edit().putBoolean("notifications:$name", enabled).apply()
+                                            refreshVersion++
+                                        })
+                                        Text("Alerts", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        Switch(checked = cache.getBoolean("monitor_all_branches:$name", false), onCheckedChange = { enabled ->
+                                            cache.edit().putBoolean("monitor_all_branches:$name", enabled).apply()
+                                            SyncScheduler.refresh(context)
+                                            message = if (enabled) "Monitoring all discovered branches (up to 100)." else "Monitoring selected branch only."
+                                            refreshVersion++
+                                        })
+                                        Text("All branches", style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
-                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                    Switch(checked = cache.getBoolean("monitor_all_branches:$name", false), onCheckedChange = { enabled ->
-                                        cache.edit().putBoolean("monitor_all_branches:$name", enabled).apply()
-                                        SyncScheduler.refresh(context)
-                                        message = if (enabled) "Monitoring all discovered branches (up to 100)." else "Monitoring selected branch only."
-                                        refreshVersion++
-                                    })
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("All branches", style = MaterialTheme.typography.labelMedium)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { repositoryToRemove = name }) { Text("Remove repository") }
                                 }
-                                TextButton(onClick = { RepositoryStore.remove(context, name); reload() }) { Text("Remove") }
                             }
                         }
                     }
@@ -390,6 +393,13 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         },
         confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("Close") } }
     )
+    repositoryToRemove?.let { name -> AlertDialog(
+        onDismissRequest = { repositoryToRemove = null },
+        title = { Text("Remove repository?") },
+        text = { Text("Remove $name from GitMon and clear its locally cached monitoring data? This does not delete anything on GitHub.") },
+        confirmButton = { TextButton(onClick = { RepositoryStore.remove(context, name); repositoryToRemove = null; reload() }) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = { repositoryToRemove = null }) { Text("Cancel") } }
+    ) }
     if (adding) AlertDialog(
         onDismissRequest = { adding = false },
         title = { Text("Add repository") },
