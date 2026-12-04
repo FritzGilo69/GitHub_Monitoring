@@ -170,10 +170,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             when (section) {
                 "issues" -> {
                     val page = issuePage + 1
-                    val next = api.issues(parts[0], parts[1], perPage = 30, page = page).filter { it.pull_request == null }
+                    val response = api.issues(parts[0], parts[1], perPage = 30, page = page)
+                    val next = response.filter { it.pull_request == null }
                     issues = (issues + next).distinctBy { it.number }
                     issuePage = page
-                    hasMoreIssues = next.size == 30
+                    hasMoreIssues = response.size == 30
                 }
                 "pulls" -> {
                     val page = pullRequestPage + 1
@@ -240,9 +241,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10, page = 1)
             commitPage = 1
             hasMoreCommits = commits.size == 10
-            issues = loadSection("Issues", issues) { api.issues(parts[0], parts[1], perPage = 30, page = 1).filter { it.pull_request == null } }
+            val firstIssuePage = loadSection("Issues", emptyList()) { api.issues(parts[0], parts[1], perPage = 30, page = 1) }
+            if (firstIssuePage.isNotEmpty() || issues.isEmpty()) issues = firstIssuePage.filter { it.pull_request == null }
             issuePage = 1
-            hasMoreIssues = issues.size == 30
+            hasMoreIssues = firstIssuePage.size == 30
             pullRequests = loadSection("Pull requests", pullRequests) { api.pullRequests(parts[0], parts[1], perPage = 30, page = 1) }
             pullRequestPage = 1
             hasMorePullRequests = pullRequests.size == 30
