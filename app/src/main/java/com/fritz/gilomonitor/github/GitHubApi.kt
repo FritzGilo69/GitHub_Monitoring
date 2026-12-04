@@ -1,5 +1,7 @@
 package com.fritz.gilomonitor.github
 
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -71,8 +73,9 @@ object GitHubApiFactory {
                     .build()
                 chain.proceed(request)
             }.build()
+        val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         return Retrofit.Builder().baseUrl("https://api.github.com/").client(client)
-            .addConverterFactory(MoshiConverterFactory.create()).build().create(GitHubApi::class.java)
+            .addConverterFactory(MoshiConverterFactory.create(moshi)).build().create(GitHubApi::class.java)
     }
 }
 
