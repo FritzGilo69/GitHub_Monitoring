@@ -1,6 +1,7 @@
 package com.fritz.gilomonitor.github
 
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 
 object AndroidProjectDetection {
     private val moduleDirectoryNames = setOf("app", "android", "androidapp", "mobile", "mobileapp")
@@ -45,24 +46,31 @@ object AndroidProjectDetection {
             .firstOrNull { name -> rootEntries.any { it.name == name } }
             ?: return isAndroidProject(rootEntries)
 
-        val settingsResponse = runCatching {
-            api.fileContent(owner, repository, settingsPath, branch)
-        }.getOrNull() ?: return isAndroidProject(rootEntries)
+        val settingsResponse = fetchFileOrNull(api, owner, repository, settingsPath, branch)
+            ?: return isAndroidProject(rootEntries)
         val settings = decode(settingsResponse.content, settingsResponse.encoding)
             ?: return isAndroidProject(rootEntries)
-        val modules = includedModulePaths(settings).take(24)
+        val modules = includedModulePaths(settings).take(12)
         if (modules.isEmpty()) return isAndroidProject(rootEntries)
 
         for (module in modules) {
             for (fileName in listOf("build.gradle.kts", "build.gradle")) {
-                val response = runCatching {
-                    api.fileContent(owner, repository, "$module/$fileName", branch)
-                }.getOrNull() ?: continue
+                val response = fetchFileOrNull(api, owner, repository, "$module/$fileName", branch) ?: continue
                 val script = decode(response.content, response.encoding) ?: continue
                 if (hasAndroidApplicationPlugin(script)) return true
             }
         }
         return false
+    }
+
+    private suspend fun fetchFileOrNull(
+        api: GitHubApi, owner: String, repository: String, path: String, branch: String
+    ): RepositoryFileResponse? = try {
+        api.fileContent(owner, repository, path, branch)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     private fun decode(content: String?, encoding: String?): String? {
