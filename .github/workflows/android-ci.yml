@@ -28,8 +28,11 @@ jobs:
       - name: Configure stable debug signing key
         run: |
           mkdir -p "$HOME/.android"
-          base64 --decode .github/debug-signing.keystore.base64 > "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
+          base64 --decode .github/debug-signing.keystore.base64 > .github/debug-signing.keystore
+          chmod 600 .github/debug-signing.keystore
+          echo "Stable debug keystore SHA-256:"
+          sha256sum .github/debug-signing.keystore
+          keytool -list -v -keystore .github/debug-signing.keystore -storepass android -alias androiddebugkey | grep -E "SHA256:"
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
       - name: Verify APK signature and certificate
@@ -39,6 +42,10 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
+          CERT="$( "$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 )"
+          test -n "$CERT"
+          echo "Verified APK certificate: $CERT"
+          echo "$CERT" > app/build/outputs/apk/debug/certificate-sha256.txt
       - name: Unit tests
         run: gradle --no-daemon test
       - name: Android lint
