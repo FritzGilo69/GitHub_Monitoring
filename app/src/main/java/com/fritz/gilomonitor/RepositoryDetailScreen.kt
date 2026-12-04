@@ -516,6 +516,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 TextButton(onClick = {
                     branch = item.name
                     prefs.edit().putString("branch:$repository", branch).apply()
+                    compareBranch = null; compareResult = null
                     expandedRun = null; jobs = emptyList(); artifacts = emptyList()
                     branchPicker = false
                 }, modifier = Modifier.fillMaxWidth()) {
