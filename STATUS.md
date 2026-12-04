@@ -60,7 +60,7 @@ This is the engineering ledger for the current `main` branch. "Implemented" mean
 - Full commit status/check comparison across selected commits.
 - More complete PR review conversations and review actions.
 - Comprehensive artifact archive validation, multiple APK selection, download history, resumable/background download recovery, and package metadata inspection.
-- Android project detection based on parsing Gradle settings and application plugins for arbitrary module names; current detection covers common module directory names.
+- Gradle settings and application-plugin inspection now detects arbitrary included module paths (up to 24 candidates) and rejects library-only modules; dynamic Gradle includes and unusual plugin aliases still need coverage.
 - Filter the Build APK workflow picker before selection based on verified APK artifact production.
 
 ### UI, accessibility and device coverage
