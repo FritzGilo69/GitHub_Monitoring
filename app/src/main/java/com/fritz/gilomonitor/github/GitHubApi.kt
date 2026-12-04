@@ -8,7 +8,7 @@ import retrofit2.http.Query
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-data class RepoResponse(val full_name: String, val private: Boolean, val default_branch: String)
+data class RepoResponse(val full_name: String, val `private`: Boolean, val default_branch: String)
 data class RunsResponse(val total_count: Int, val workflow_runs: List<WorkflowRun> = emptyList())
 data class WorkflowRun(
     val id: Long, val name: String?, val head_branch: String?, val head_sha: String?,

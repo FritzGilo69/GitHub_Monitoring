@@ -8,6 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.fritz.gilomonitor.MainActivity
 import com.fritz.gilomonitor.R
+import com.fritz.gilomonitor.sync.SyncScheduler
 
 class GitMonTileService : TileService() {
     override fun onStartListening() {
@@ -25,6 +26,7 @@ class GitMonTileService : TileService() {
     }
     override fun onClick() {
         super.onClick()
+        SyncScheduler.refresh(this)
         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivityAndCollapse(intent)
     }
