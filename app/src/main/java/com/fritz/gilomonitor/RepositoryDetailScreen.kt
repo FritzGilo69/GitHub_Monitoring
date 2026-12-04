@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.fritz.gilomonitor.github.*
 import com.fritz.gilomonitor.security.TokenStore
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,6 +77,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var artifactProgress by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var artifactMessages by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     var artifactBusy by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var artifactJobs by remember { mutableStateOf<Map<Long, Job>>(emptyMap()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
     var compareBranch by remember { mutableStateOf<String?>(null) }
     var compareResult by remember { mutableStateOf<CompareResponse?>(null) }
@@ -589,7 +591,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             OutlinedButton(
                                                 onClick = {
-                                                    scope.launch {
+                                                    val downloadJob = scope.launch {
                                                         artifactBusy = artifactBusy + artifact.id
                                                         artifactMessages = artifactMessages + (artifact.id to "Downloading artifact…")
                                                         artifactProgress = artifactProgress + (artifact.id to 0)
@@ -616,11 +618,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                             artifactMessages = artifactMessages + (artifact.id to (failure.message ?: "Artifact download failed. Retry is available."))
                                                         } finally {
                                                             artifactBusy = artifactBusy - artifact.id
+                                                            artifactJobs = artifactJobs - artifact.id
                                                         }
                                                     }
+                                                    artifactJobs = artifactJobs + (artifact.id to downloadJob)
                                                 },
                                                 enabled = artifact.id !in artifactBusy
                                             ) { Text(if ((artifactProgress[artifact.id] ?: 100) < 100) "Downloading…" else "Download & extract") }
+                                            if (artifact.id in artifactBusy) {
+                                                TextButton(onClick = { artifactJobs[artifact.id]?.cancel() }) { Text("Cancel") }
+                                            }
                                             val savedZip = context.getSharedPreferences("gitmon_artifact_downloads", Context.MODE_PRIVATE)
                                                 .getString("zip:$repository:${artifact.id}", null)?.let(::File)?.takeIf { it.exists() }
                                             if (savedZip != null) {
