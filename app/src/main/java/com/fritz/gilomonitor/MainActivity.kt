@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import com.fritz.gilomonitor.github.GitHubApiFactory
 import com.fritz.gilomonitor.github.inspectGitHubToken
@@ -65,7 +66,18 @@ private fun GitMonTheme(content: @Composable () -> Unit) {
         error = androidx.compose.ui.graphics.Color(0xFFFF7B82),
         outline = androidx.compose.ui.graphics.Color(0xFF344457)
     )
-    MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
+    MaterialTheme(
+        colorScheme = colors,
+        typography = Typography(),
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(8.dp),
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(22.dp),
+            extraLarge = RoundedCornerShape(28.dp)
+        ),
+        content = content
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
