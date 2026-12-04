@@ -43,8 +43,8 @@ jobs:
           test -n "$APKSIGNER"
           CERT_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
           printf '%s\n' "$CERT_OUTPUT"
-          APK_CERT="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':')"
-          KEY_CERT="$(keytool -list -v -keystore .github/debug-signing.keystore -storepass android -alias androiddebugkey | awk -F'SHA256: ' '/SHA256:/{print $2}' | tr -d ':')"
+          APK_CERT="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          KEY_CERT="$(keytool -list -v -keystore .github/debug-signing.keystore -storepass android -alias androiddebugkey | awk -F'SHA256: ' '/SHA256:/{print $2}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test -n "$APK_CERT"
           test -n "$KEY_CERT"
           if [[ "$APK_CERT" != "$KEY_CERT" ]]; then
