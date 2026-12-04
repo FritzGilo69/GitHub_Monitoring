@@ -482,7 +482,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                 )
                 if (browseLoading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Loading repositories from GitHub…", style = MaterialTheme.typography.bodySmall)
+                    Text("Loading the 100 most recently updated repositories available to this token…", style = MaterialTheme.typography.bodySmall)
                 }
                 browseError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 val filteredRepositories = accountRepositories.filter {
@@ -530,7 +530,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Use a fine-grained GitHub token scoped to this repository with Metadata: read-only and Contents: read-only to load repository details and files. Add Actions: read-only to monitor workflows. To use Build APK or dispatch/rerun/cancel workflows, Actions must be Read and write. A read-only Actions token cannot start a build.",
+                    "Use a fine-grained GitHub token with Metadata: read-only and Contents: read-only for every repository you want GitMon to access. Add Actions: read-only to monitor workflows. To use Build APK or dispatch/rerun/cancel workflows, Actions must be Read and write. A read-only Actions token cannot start a build.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
