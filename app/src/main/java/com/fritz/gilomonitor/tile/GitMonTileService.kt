@@ -1,5 +1,6 @@
 package com.fritz.gilomonitor.tile
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -27,6 +28,7 @@ class GitMonTileService : TileService() {
         }
     }
 
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         SyncScheduler.refresh(this)
