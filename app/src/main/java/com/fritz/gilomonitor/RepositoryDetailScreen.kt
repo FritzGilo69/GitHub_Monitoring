@@ -84,10 +84,18 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var logTitle by remember { mutableStateOf<String?>(null) }
     var logContent by remember { mutableStateOf<String?>(null) }
     var createIssueDialog by remember { mutableStateOf(false) }
+    var selectedIssue by remember { mutableStateOf<IssueInfo?>(null) }
+    var issueEditTitle by remember { mutableStateOf("") }
+    var issueEditBody by remember { mutableStateOf("") }
+    var issueCommentText by remember { mutableStateOf("") }
+    var issueComments by remember { mutableStateOf<List<IssueCommentInfo>>(emptyList()) }
+    var issueManageLoading by remember { mutableStateOf(false) }
     var newIssueTitle by remember { mutableStateOf("") }
     var newIssueBody by remember { mutableStateOf("") }
     var issueSubmitting by remember { mutableStateOf(false) }
     var selectedPr by remember { mutableStateOf<PullRequestDetail?>(null) }
+    var prReviews by remember { mutableStateOf<List<PullRequestReviewInfo>>(emptyList()) }
+    var prFiles by remember { mutableStateOf<List<PullRequestFileInfo>>(emptyList()) }
     var prLoading by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var explorerSubTab by remember { mutableIntStateOf(0) }
@@ -567,8 +575,25 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         }
                         if (issues.isEmpty()) Text("No open or closed issues returned.", style = MaterialTheme.typography.bodySmall)
                         issues.take(8).forEach { issue ->
-                            TextButton(onClick = { issue.html_url?.let { uri.openUri(it) } }) {
-                                Text("#" + issue.number + "  " + issue.title + " · " + issue.state)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("#" + issue.number + "  " + issue.title, style = MaterialTheme.typography.bodySmall)
+                                    Text(issue.state.uppercase() + " · " + issue.comments + " comments", style = MaterialTheme.typography.labelSmall)
+                                }
+                                TextButton(onClick = {
+                                    selectedIssue = issue
+                                    issueEditTitle = issue.title
+                                    issueEditBody = issue.body.orEmpty()
+                                    issueCommentText = ""
+                                    scope.launch {
+                                        issueManageLoading = true
+                                        issueComments = runCatching {
+                                            GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                                                .issueComments(parts[0], parts[1], issue.number)
+                                        }.getOrDefault(emptyList())
+                                        issueManageLoading = false
+                                    }
+                                }) { Text("Manage") }
                             }
                         }
                         Divider()
@@ -586,6 +611,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             try {
                                                 val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
                                                 selectedPr = api.pullRequestDetail(parts[0], parts[1], pr.number)
+                                                prReviews = runCatching { api.pullRequestReviews(parts[0], parts[1], pr.number) }.getOrDefault(emptyList())
+                                                prFiles = runCatching { api.pullRequestFiles(parts[0], parts[1], pr.number) }.getOrDefault(emptyList())
                                             } catch (t: Throwable) {
                                                 error = t.message ?: "Unable to load pull request details"
                                             } finally { prLoading = false }
