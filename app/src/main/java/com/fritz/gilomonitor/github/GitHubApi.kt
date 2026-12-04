@@ -40,6 +40,7 @@ data class WorkflowStep(val name: String?, val status: String?, val conclusion: 
 data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
 data class WorkflowInfo(val id: Long, val name: String, val path: String, val state: String, val html_url: String?)
 data class WorkflowFileResponse(val content: String, val encoding: String?)
+data class RepositoryFileResponse(val content: String?, val encoding: String?, val size: Long, val download_url: String?)
 data class WorkflowsResponse(val total_count: Int, val workflows: List<WorkflowInfo> = emptyList())
 data class WorkflowDispatchRequest(val ref: String, val inputs: Map<String, String> = emptyMap())
 data class GitHubContent(
@@ -134,6 +135,9 @@ interface GitHubApi {
     @GET("repos/{owner}/{repo}/contents")
     suspend fun rootContents(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("ref") ref: String? = null): List<GitHubContent>
+    @GET("repos/{owner}/{repo}/contents/{path}")
+    suspend fun fileContent(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "path", encoded = true) path: String, @Query("ref") ref: String? = null): RepositoryFileResponse
     @GET("repos/{owner}/{repo}/contents/{path}")
     suspend fun workflowFile(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path(value = "path", encoded = true) path: String, @Query("ref") ref: String? = null): WorkflowFileResponse
