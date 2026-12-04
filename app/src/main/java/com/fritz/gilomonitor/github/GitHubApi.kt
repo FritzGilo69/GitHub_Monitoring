@@ -8,21 +8,57 @@ import retrofit2.http.Query
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-data class RepoResponse(val full_name: String, val `private`: Boolean, val default_branch: String)
+data class RepoResponse(val full_name: String, val `private`: Boolean, val default_branch: String, val html_url: String?)
 data class RunsResponse(val total_count: Int, val workflow_runs: List<WorkflowRun> = emptyList())
 data class WorkflowRun(
-    val id: Long, val name: String?, val head_branch: String?, val head_sha: String?,
-    val status: String?, val conclusion: String?, val html_url: String?,
-    val run_started_at: String?, val updated_at: String?
+    val id: Long, val name: String?, val display_title: String?, val run_number: Int?,
+    val run_attempt: Int?, val event: String?, val actor: GitHubActor?,
+    val head_branch: String?, val head_sha: String?, val status: String?,
+    val conclusion: String?, val html_url: String?, val run_started_at: String?,
+    val created_at: String?, val updated_at: String?, val head_commit: HeadCommit?
 )
+data class GitHubActor(val login: String?)
+data class HeadCommit(val id: String?, val message: String?)
+data class BranchInfo(val name: String, val commit: BranchCommit?)
+data class BranchCommit(val sha: String?)
+data class CommitInfo(val sha: String, val commit: CommitBody?)
+data class CommitBody(val message: String?, val author: CommitAuthor?)
+data class CommitAuthor(val name: String?, val date: String?)
+data class JobsResponse(val total_count: Int, val jobs: List<WorkflowJob> = emptyList())
+data class WorkflowJob(
+    val id: Long, val name: String?, val status: String?, val conclusion: String?,
+    val started_at: String?, val completed_at: String?, val html_url: String?,
+    val steps: List<WorkflowStep> = emptyList()
+)
+data class WorkflowStep(val name: String?, val status: String?, val conclusion: String?, val number: Int?)
+data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
+data class WorkflowArtifact(
+    val id: Long, val name: String, val size_in_bytes: Long, val expired: Boolean,
+    val created_at: String?, val expires_at: String?, val archive_download_url: String?
+)
+
 interface GitHubApi {
     @GET("repos/{owner}/{repo}")
     suspend fun repository(@Path("owner") owner: String, @Path("repo") repo: String): RepoResponse
+    @GET("repos/{owner}/{repo}/branches")
+    suspend fun branches(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 100, @Query("page") page: Int = 1): List<BranchInfo>
+    @GET("repos/{owner}/{repo}/commits")
+    suspend fun commits(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("sha") branch: String? = null, @Query("per_page") perPage: Int = 10,
+        @Query("page") page: Int = 1): List<CommitInfo>
     @GET("repos/{owner}/{repo}/actions/runs")
     suspend fun runs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("per_page") perPage: Int = 10, @Query("page") page: Int = 1,
         @Query("branch") branch: String? = null): RunsResponse
+    @GET("repos/{owner}/{repo}/actions/runs/{run_id}/jobs")
+    suspend fun jobs(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): JobsResponse
+    @GET("repos/{owner}/{repo}/actions/runs/{run_id}/artifacts")
+    suspend fun artifacts(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): ArtifactsResponse
 }
+
 object GitHubApiFactory {
     fun create(token: String? = null): GitHubApi {
         val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
