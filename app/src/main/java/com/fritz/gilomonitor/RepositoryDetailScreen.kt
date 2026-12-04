@@ -523,7 +523,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             if (eligible.isEmpty()) apkWorkflowScanError = buildString {
                                                 append("No eligible APK workflow was found on branch '$branch'. ")
                                                 append("The workflow must declare workflow_dispatch, run an Android APK Gradle task, and upload the APK with actions/upload-artifact.")
-                                                if (unreadable.isNotEmpty()) append("\\nSome workflows could not be inspected: " + unreadable.take(3).joinToString("; "))
+                                                if (unreadable.isNotEmpty()) append("\nSome workflows could not be inspected: " + unreadable.take(3).joinToString("; "))
                                             }
                                         }
                                     } catch (failure: Throwable) {
