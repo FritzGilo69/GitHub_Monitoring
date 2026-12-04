@@ -288,12 +288,19 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 branch = repoInfo.default_branch
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
-            val loadedBranches = api.branches(parts[0], parts[1], perPage = 100, page = 1)
+            // Branch enumeration requires Contents: read on fine-grained tokens.
+            // Do not abort the entire repository workspace when that optional endpoint is denied.
+            val loadedBranches = loadSection("Branches (Contents: read)", emptyList()) {
+                api.branches(parts[0], parts[1], perPage = 100, page = 1)
+            }
             branches = loadedBranches
             branchPage = 1
             hasMoreBranches = loadedBranches.size == 100
             if (loadedBranches.isNotEmpty() && loadedBranches.none { it.name == branch }) {
                 branch = loadedBranches.first().name
+                prefs.edit().putString("branch:$repository", branch).apply()
+            } else if (loadedBranches.isEmpty() && (branch.isBlank() || savedBranch == null)) {
+                branch = repoInfo.default_branch.ifBlank { "main" }
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
             runs = loadSection("Workflow runs", runs) { api.runs(parts[0], parts[1], perPage = 20, page = 1, branch = branch).workflow_runs }
@@ -489,31 +496,45 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 scope.launch {
                                     try {
                                         val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
-                                        val eligible = mutableListOf<WorkflowInfo>()
-                                        workflows.forEach { workflow ->
-                                            try {
-                                                val definition = api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), branch)
-                                                val yaml = if (definition.encoding.equals("base64", true)) {
-                                                    Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
-                                                } else definition.content
-                                                if (WorkflowValidation.supportsManualDispatch(yaml) &&
-                                                    WorkflowValidation.buildsAndroidApkArtifact(yaml)) eligible += workflow
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (_: Throwable) {
-                                                // Unreadable or ineligible workflow; do not offer it as an APK build.
+                                        // Re-query instead of disabling Build APK when the initial background
+                                        // workflow load failed or was denied by GitHub permissions.
+                                        val availableWorkflows = api.workflows(parts[0], parts[1]).workflows
+                                        workflows = availableWorkflows
+                                        if (availableWorkflows.isEmpty()) {
+                                            apkWorkflowScanError = "GitHub returned no workflows. Check that Actions is enabled and the token has Actions: read access for this repository."
+                                        } else {
+                                            val eligible = mutableListOf<WorkflowInfo>()
+                                            val unreadable = mutableListOf<String>()
+                                            availableWorkflows.forEach { workflow ->
+                                                try {
+                                                    val definition = api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), branch)
+                                                    val yaml = if (definition.encoding.equals("base64", true)) {
+                                                        Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
+                                                    } else definition.content
+                                                    if (WorkflowValidation.supportsManualDispatch(yaml) &&
+                                                        WorkflowValidation.buildsAndroidApkArtifact(yaml)) eligible += workflow
+                                                } catch (cancelled: CancellationException) {
+                                                    throw cancelled
+                                                } catch (failure: Throwable) {
+                                                    unreadable += workflow.name + ": " + (failure.message ?: "not readable on branch $branch")
+                                                }
+                                            }
+                                            apkWorkflows = eligible
+                                            if (eligible.isEmpty()) apkWorkflowScanError = buildString {
+                                                append("No eligible APK workflow was found on branch '$branch'. ")
+                                                append("The workflow must declare workflow_dispatch, run an Android APK Gradle task, and upload the APK with actions/upload-artifact.")
+                                                if (unreadable.isNotEmpty()) append("\\nSome workflows could not be inspected: " + unreadable.take(3).joinToString("; "))
                                             }
                                         }
-                                        apkWorkflows = eligible
-                                        if (eligible.isEmpty()) apkWorkflowScanError =
-                                            "No workflow on this branch both supports workflow_dispatch and uploads an Android APK artifact."
                                     } catch (failure: Throwable) {
-                                        apkWorkflowScanError = failure.message ?: "Unable to inspect repository workflows."
+                                        apkWorkflowScanError = if (failure is retrofit2.HttpException && failure.code() == 403) {
+                                            "GitHub denied workflow listing (HTTP 403). The saved token needs Actions: read access for this repository. To start the build it will also need Actions: read and write."
+                                        } else failure.message ?: "Unable to inspect repository workflows."
                                     } finally {
                                         apkWorkflowScanLoading = false
                                     }
                                 }
-                            }, enabled = workflows.isNotEmpty()) { Text("Build APK") }
+                            }, enabled = !apkWorkflowScanLoading) { Text(if (apkWorkflowScanLoading) "Checking…" else "Build APK") }
                             OutlinedButton(onClick = { apkInstaller.launch(arrayOf("application/vnd.android.package-archive")) }) { Text("Install APK") }
                         }
                         Text("Install APK opens Android's file picker to select an APK already downloaded to this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -848,7 +869,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                             pendingApkUri = apkUri
                                                             installSettingsLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                                                 Uri.parse("package:${context.packageName}")))
-                                                        } else context.startActivity(Intent(Intent.ACTION_VIEW)
+                                                        } else context.startActivity(Intent(Intent.ACTION_INSTALL_PACKAGE)
                                                             .setDataAndType(apkUri, "application/vnd.android.package-archive")
                                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
                                                     }.onFailure { Toast.makeText(context, it.message ?: "Unable to install APK", Toast.LENGTH_LONG).show() }
