@@ -15,6 +15,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.fritz.gilomonitor.github.GitHubApiFactory
 import com.fritz.gilomonitor.github.aggregateTileStatus
+import com.fritz.gilomonitor.github.aggregateBranchStatus
 import com.fritz.gilomonitor.github.normalizeState
 import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.tile.GitMonTileService
@@ -104,13 +105,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                         putInt("artifact_count:$fullName", availableArtifacts.size); putString("artifact_names:$fullName", availableArtifacts.joinToString(", ") { it.name })
                     }.apply()
                 }
-                val aggregateState = when {
-                    branchResults.any { it.second == "FAILED" } -> "FAILED"
-                    branchResults.any { it.second == "BUILDING" } -> "BUILDING"
-                    branchResults.all { it.second == "PASSED" } -> "PASSED"
-                    branchResults.all { it.second == "NO_RECENT_BUILDS" } -> "NO_RECENT_BUILDS"
-                    else -> "UNKNOWN"
-                }
+                val aggregateState = aggregateBranchStatus(branchResults.map { it.second })
                 prefs.edit().apply {
                     putString("state:$fullName", aggregateState); putString("branch:$fullName", selectedBranch)
                     putString("monitored_branches:$fullName", monitoredBranches.joinToString(","))
