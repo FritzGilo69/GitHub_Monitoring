@@ -63,6 +63,14 @@ data class ReleaseInfo(
     val assets: List<ReleaseAsset> = emptyList()
 )
 data class ReleaseAsset(val name: String, val size: Long, val download_count: Int, val browser_download_url: String?)
+data class CompareResponse(
+    val status: String?, val ahead_by: Int = 0, val behind_by: Int = 0,
+    val total_commits: Int = 0, val files: List<CompareFile> = emptyList()
+)
+data class CompareFile(
+    val filename: String, val status: String?, val additions: Int = 0,
+    val deletions: Int = 0, val changes: Int = 0
+)
 data class CheckRunsResponse(val total_count: Int, val check_runs: List<CheckRunInfo> = emptyList())
 data class CheckRunInfo(
     val id: Long, val name: String, val status: String, val conclusion: String?,
@@ -130,6 +138,11 @@ interface GitHubApi {
     @GET("repos/{owner}/{repo}/commits/{ref}/check-runs")
     suspend fun checkRuns(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("ref") ref: String, @Query("per_page") perPage: Int = 100): CheckRunsResponse
+    @GET("repos/{owner}/{repo}/compare/{base}...{head}")
+    suspend fun compareBranches(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "base", encoded = true) base: String,
+        @Path(value = "head", encoded = true) head: String): CompareResponse
+
     @GET("repos/{owner}/{repo}/actions/runs/{run_id}/artifacts")
     suspend fun artifacts(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): ArtifactsResponse
