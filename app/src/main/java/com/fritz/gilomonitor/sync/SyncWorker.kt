@@ -81,9 +81,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     .mapNotNull { it.name }
                 val state = run?.let { normalizeState(it.status, it.conclusion).name } ?: "NO_RECENT_BUILDS"
                 val previousState = prefs.getString("state:$fullName", null)
-                if (state == "FAILED" && previousState != "FAILED") {
+                val notificationsEnabled = prefs.getBoolean("notifications:$fullName", true)
+                val notifiedFailureRun = prefs.getLong("notified_failure_run:$fullName", 0L)
+                if (notificationsEnabled && state == "FAILED" && run != null && run.id != notifiedFailureRun) {
                     postBuildNotification(fullName, "Build failed", "A GitHub Actions run failed on $branch.")
-                } else if (state == "PASSED" && previousState == "FAILED") {
+                    prefs.edit().putLong("notified_failure_run:$fullName", run.id).apply()
+                } else if (notificationsEnabled && state == "PASSED" && previousState == "FAILED") {
                     postBuildNotification(fullName, "Build recovered", "The latest GitHub Actions run passed on $branch.")
                 }
                 prefs.edit().apply {
