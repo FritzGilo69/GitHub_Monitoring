@@ -735,9 +735,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     Text("Track collaboration, code quality and published builds without mixing unrelated lists.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CommunityCount("Issues", issues.size)
-                        CommunityCount("Pull requests", pullRequests.size)
-                        CommunityCount("Releases", releases.size)
+                        CommunityCount("Issues", issues.size, Modifier.weight(1f))
+                        CommunityCount("Pull requests", pullRequests.size, Modifier.weight(1f))
+                        CommunityCount("Releases", releases.size, Modifier.weight(1f))
                     }
                     ScrollableTabRow(selectedTabIndex = communitySubTab, edgePadding = 0.dp) {
                         listOf("Issues", "Pull requests", "Checks", "Releases").forEachIndexed { index, label ->
@@ -897,7 +897,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         Text("Repository explorer", style = MaterialTheme.typography.titleMedium)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(if (explorerPath.isBlank()) "Root directory" else explorerPath,
-                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                modifier = modifier, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (explorerPath.isNotBlank()) {
                                 TextButton(onClick = {
@@ -1386,7 +1386,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 
 
 @Composable
-private fun CommunityCount(label: String, value: Int) {
+private fun CommunityCount(label: String, value: Int, modifier: Modifier = Modifier) {
     Surface(
         modifier = Modifier.weight(1f),
         shape = MaterialTheme.shapes.medium,
