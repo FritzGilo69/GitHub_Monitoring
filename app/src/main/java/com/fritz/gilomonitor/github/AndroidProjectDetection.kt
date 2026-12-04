@@ -62,7 +62,7 @@ object AndroidProjectDetection {
                 if (hasAndroidApplicationPlugin(script)) return true
             }
         }
-        return isAndroidProject(rootEntries)
+        return false
     }
 
     private fun decode(content: String?, encoding: String?): String? {
