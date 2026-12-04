@@ -190,6 +190,61 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     }
                 }
             }
+
+            item { Text("GitHub tools", style = MaterialTheme.typography.titleLarge) }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Issues (" + issues.size + ")", style = MaterialTheme.typography.titleMedium)
+                        if (issues.isEmpty()) Text("No open or closed issues returned.", style = MaterialTheme.typography.bodySmall)
+                        issues.take(8).forEach { issue ->
+                            TextButton(onClick = { issue.html_url?.let { uri.openUri(it) } }) {
+                                Text("#" + issue.number + "  " + issue.title + " · " + issue.state)
+                            }
+                        }
+                        Divider()
+                        Text("Pull requests (" + pullRequests.size + ")", style = MaterialTheme.typography.titleMedium)
+                        if (pullRequests.isEmpty()) Text("No pull requests returned.", style = MaterialTheme.typography.bodySmall)
+                        pullRequests.take(8).forEach { pr ->
+                            TextButton(onClick = { pr.html_url?.let { uri.openUri(it) } }) {
+                                Text("#" + pr.number + "  " + pr.title + " · " + pr.state +
+                                    (if (pr.draft) " · Draft" else "") + " · " + (pr.head?.ref ?: "?") + " → " + (pr.base?.ref ?: "?"))
+                            }
+                        }
+                        Divider()
+                        Text("Latest commit checks (" + checks.size + ")", style = MaterialTheme.typography.titleMedium)
+                        if (checks.isEmpty()) Text("No check runs found for the latest commit.", style = MaterialTheme.typography.bodySmall)
+                        checks.forEach { check ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(check.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Text((check.conclusion ?: check.status).uppercase(),
+                                    color = if (check.conclusion == "failure") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Divider()
+                        Text("Releases (" + releases.size + ")", style = MaterialTheme.typography.titleMedium)
+                        if (releases.isEmpty()) Text("No releases published.", style = MaterialTheme.typography.bodySmall)
+                        releases.take(8).forEach { release ->
+                            Column {
+                                Text(release.name ?: release.tag_name, style = MaterialTheme.typography.bodyMedium)
+                                Text(release.tag_name + " · " + release.assets.size + " assets" +
+                                    (if (release.prerelease) " · Pre-release" else ""), style = MaterialTheme.typography.labelSmall)
+                                release.html_url?.let { link ->
+                                    TextButton(onClick = { uri.openUri(link) }) { Text("View release") }
+                                }
+                                release.assets.forEach { asset ->
+                                    asset.browser_download_url?.let { link ->
+                                        TextButton(onClick = { uri.openUri(link) }) {
+                                            Text("Download " + asset.name + " (" + asset.download_count + " downloads)")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             item { Text("Recent commits", style = MaterialTheme.typography.titleLarge) }
             if (!loading && commits.isEmpty()) item { Text("No commits found for this branch.") }
             items(commits, key = { it.sha }) { commit ->
