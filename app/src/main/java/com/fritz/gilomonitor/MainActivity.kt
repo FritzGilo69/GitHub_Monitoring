@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import com.fritz.gilomonitor.github.GitHubApiFactory
+import com.fritz.gilomonitor.github.inspectGitHubToken
 import com.fritz.gilomonitor.data.RepositoryStore
 import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.sync.SyncScheduler
@@ -54,6 +57,7 @@ private fun GitMonTheme(content: @Composable () -> Unit) {
 private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     val cache = context.getSharedPreferences("gitmon_repositories", android.content.Context.MODE_PRIVATE)
     var repositories by remember { mutableStateOf(RepositoryStore.all(context)) }
     var adding by remember { mutableStateOf(false) }
@@ -62,6 +66,8 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var token by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf(runCatching { TokenStore(context).isConnected() }.getOrDefault(false)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var validatingAuth by remember { mutableStateOf(false) }
+    var authDiagnostic by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
     var refreshVersion by remember { mutableIntStateOf(0) }
@@ -212,8 +218,24 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         text = { Column {
             Text("Use a fine-grained token with Metadata: read and Contents: read for repository data; Actions: read to monitor workflows and Actions: write to dispatch, cancel, or rerun workflows; Issues: write to create issues. Pull request and release browsing needs read access. Public read-only monitoring may work without a token.")
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(token, { token = it }, label = { Text("Personal access token") },
+            OutlinedTextField(token, { token = it; authDiagnostic = null }, label = { Text("Personal access token") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            TextButton(enabled = !validatingAuth && (token.isNotBlank() || connected), onClick = {
+                val candidate = token.takeIf { it.isNotBlank() } ?: runCatching { TokenStore(context).getToken() }.getOrNull().orEmpty()
+                validatingAuth = true
+                authDiagnostic = "Checking credentials with GitHub…"
+                scope.launch {
+                    val result = inspectGitHubToken(GitHubApiFactory.create(candidate))
+                    authDiagnostic = buildString {
+                        append(result.message)
+                        result.login?.let { append("\nAccount: ").append(it) }
+                        if (result.acceptedScopes.isNotEmpty()) append("\nEndpoint accepted scopes: ").append(result.acceptedScopes.joinToString())
+                        result.rateLimitRemaining?.let { append("\nAPI requests remaining: ").append(it) }
+                    }
+                    validatingAuth = false
+                }
+            }) { Text(if (validatingAuth) "Validating…" else "Validate token and permissions") }
+            authDiagnostic?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (connected) TextButton(onClick = {
                 runCatching { TokenStore(context).clearToken() }
                 connected = false; token = ""; authOpen = false
