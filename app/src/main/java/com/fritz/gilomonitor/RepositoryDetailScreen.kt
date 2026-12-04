@@ -597,14 +597,45 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             Divider()
                             if (jobs.isEmpty()) Text("No jobs found for this run.", style = MaterialTheme.typography.bodySmall)
                             jobs.forEach { job ->
-                                Text(job.name ?: "Job", style = MaterialTheme.typography.titleSmall)
-                                Text("${job.conclusion ?: job.status ?: "unknown"} · ${job.steps.size} steps",
-                                    style = MaterialTheme.typography.bodySmall)
-                                job.steps.forEach { step ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("${step.number ?: ""}. ${step.name ?: "Step"}", modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodySmall)
-                                        Text(step.conclusion ?: step.status ?: "—", style = MaterialTheme.typography.labelSmall)
+                                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(job.name ?: "Job", modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.titleSmall)
+                                            val jobState = job.conclusion ?: job.status ?: "unknown"
+                                            Text(jobState.replace('_', ' ').uppercase(),
+                                                color = when (jobState) {
+                                                    "success" -> MaterialTheme.colorScheme.primary
+                                                    "failure", "cancelled", "timed_out" -> MaterialTheme.colorScheme.error
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                }, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        val completedSteps = job.steps.count { it.conclusion != null }
+                                        Text("$completedSteps of ${job.steps.size} steps completed",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (job.steps.isNotEmpty()) {
+                                            LinearProgressIndicator(
+                                                progress = { completedSteps.toFloat() / job.steps.size.toFloat() },
+                                                modifier = Modifier.fillMaxWidth())
+                                        }
+                                        job.steps.forEach { step ->
+                                            val stepState = step.conclusion ?: step.status ?: "pending"
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                Box(Modifier.size(7.dp).background(
+                                                    when (stepState) {
+                                                        "success" -> MaterialTheme.colorScheme.primary
+                                                        "failure", "cancelled" -> MaterialTheme.colorScheme.error
+                                                        else -> MaterialTheme.colorScheme.outline
+                                                    }, CircleShape))
+                                                Text("${step.number ?: ""}. ${step.name ?: "Step"}",
+                                                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                                Text(stepState.replace('_', ' '), style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
                                     }
                                 }
                                 TextButton(onClick = {
