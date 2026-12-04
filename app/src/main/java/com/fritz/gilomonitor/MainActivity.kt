@@ -193,7 +193,17 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                                     Text("Open workflow on GitHub")
                                 }
                             }
-                            TextButton(onClick = { RepositoryStore.remove(context, name); reload() }) { Text("Remove") }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Alerts", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = cache.getBoolean("notifications:$name", true),
+                                    onCheckedChange = { enabled ->
+                                        cache.edit().putBoolean("notifications:$name", enabled).apply()
+                                        refreshVersion++
+                                    }
+                                )
+                                TextButton(onClick = { RepositoryStore.remove(context, name); reload() }) { Text("Remove") }
+                            }
                         }
                     }
                 }
