@@ -66,59 +66,57 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             try {
                 val repository = api.repository(parts[0], parts[1])
                 val branchKey = "branch:$fullName"
-                val branch = prefs.getString(branchKey, null) ?: repository.default_branch
-                prefs.edit().putString(branchKey, branch).apply()
-                val run = api.runs(parts[0], parts[1], perPage = 1, branch = branch).workflow_runs.firstOrNull()
-                val jobSummary = run?.let { latest ->
-                    try {
-                        api.jobs(parts[0], parts[1], latest.id).jobs
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
+                val selectedBranch = prefs.getString(branchKey, null) ?: repository.default_branch
+                prefs.edit().putString(branchKey, selectedBranch).apply()
+                val monitorAllBranches = prefs.getBoolean("monitor_all_branches:$fullName", false)
+                val monitoredBranches = if (monitorAllBranches) api.branches(parts[0], parts[1], perPage = 100).map { it.name }.distinct().ifEmpty { listOf(selectedBranch) } else listOf(selectedBranch)
+                val branchResults = mutableListOf<Pair<String, String>>()
+                for (monitoredBranch in monitoredBranches) {
+                    val run = api.runs(parts[0], parts[1], perPage = 1, branch = monitoredBranch).workflow_runs.firstOrNull()
+                    val jobSummary = run?.let { latest -> try { api.jobs(parts[0], parts[1], latest.id).jobs } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null } }
+                    val artifacts = run?.let { latest -> try { api.artifacts(parts[0], parts[1], latest.id).artifacts } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null } }
+                    val availableArtifacts = artifacts.orEmpty().filterNot { it.expired }
+                    val failedJobs = jobSummary.orEmpty().filter { it.conclusion == "failure" || it.conclusion == "timed_out" }.mapNotNull { it.name }
+                    val branchState = run?.let { normalizeState(it.status, it.conclusion).name } ?: "NO_RECENT_BUILDS"
+                    val previousBranchState = prefs.getString("branch_state:$fullName:$monitoredBranch", null)
+                    val notifiedFailureRun = prefs.getLong("notified_failure_run:$fullName:$monitoredBranch", 0L)
+                    val notificationsEnabled = prefs.getBoolean("notifications:$fullName", true)
+                    if (notificationsEnabled && branchState == "FAILED" && run != null && run.id != notifiedFailureRun) {
+                        postBuildNotification(fullName, "Build failed", "$monitoredBranch: " + (run.name ?: run.display_title ?: "GitHub Actions run"))
+                        prefs.edit().putLong("notified_failure_run:$fullName:$monitoredBranch", run.id).apply()
+                    } else if (notificationsEnabled && branchState == "PASSED" && previousBranchState == "FAILED") postBuildNotification(fullName, "Build recovered", "$monitoredBranch is passing again.")
+                    prefs.edit().apply {
+                        putString("branch_state:$fullName:$monitoredBranch", branchState)
+                        putLong("branch_run_id:$fullName:$monitoredBranch", run?.id ?: 0L)
+                        putString("branch_run_url:$fullName:$monitoredBranch", run?.html_url)
+                        putString("branch_run_updated:$fullName:$monitoredBranch", run?.updated_at)
+                        putInt("branch_job_count:$fullName:$monitoredBranch", jobSummary?.size ?: 0)
+                        putInt("branch_failed_jobs:$fullName:$monitoredBranch", failedJobs.size)
+                        putInt("branch_artifact_count:$fullName:$monitoredBranch", availableArtifacts.size)
+                    }.apply()
+                    branchResults += monitoredBranch to branchState
+                    if (monitoredBranch == selectedBranch) prefs.edit().apply {
+                        putString("run:$fullName", run?.html_url); putString("run_name:$fullName", run?.name ?: run?.display_title)
+                        putString("run_sha:$fullName", run?.head_sha); putString("run_message:$fullName", run?.head_commit?.message)
+                        putLong("run_id:$fullName", run?.id ?: 0L); putString("run_updated:$fullName", run?.updated_at)
+                        putString("run_conclusion:$fullName", run?.conclusion); putInt("job_count:$fullName", jobSummary?.size ?: 0)
+                        putInt("job_failed_count:$fullName", failedJobs.size); putString("job_failed_names:$fullName", failedJobs.joinToString(", "))
+                        putInt("artifact_count:$fullName", availableArtifacts.size); putString("artifact_names:$fullName", availableArtifacts.joinToString(", ") { it.name })
+                    }.apply()
                 }
-                val artifacts = run?.let { latest ->
-                    try {
-                        api.artifacts(parts[0], parts[1], latest.id).artifacts
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-                val availableArtifacts = artifacts.orEmpty().filterNot { it.expired }
-                val jobCount = jobSummary?.size ?: 0
-                val failedJobs = jobSummary.orEmpty().filter { it.conclusion == "failure" || it.conclusion == "timed_out" }
-                    .mapNotNull { it.name }
-                val state = run?.let { normalizeState(it.status, it.conclusion).name } ?: "NO_RECENT_BUILDS"
-                val previousState = prefs.getString("state:$fullName", null)
-                val notificationsEnabled = prefs.getBoolean("notifications:$fullName", true)
-                val notifiedFailureRun = prefs.getLong("notified_failure_run:$fullName", 0L)
-                if (notificationsEnabled && state == "FAILED" && run != null && run.id != notifiedFailureRun) {
-                    postBuildNotification(fullName, "Build failed", "A GitHub Actions run failed on $branch.")
-                    prefs.edit().putLong("notified_failure_run:$fullName", run.id).apply()
-                } else if (notificationsEnabled && state == "PASSED" && previousState == "FAILED") {
-                    postBuildNotification(fullName, "Build recovered", "The latest GitHub Actions run passed on $branch.")
+                val aggregateState = when {
+                    branchResults.any { it.second == "FAILED" } -> "FAILED"
+                    branchResults.any { it.second == "BUILDING" } -> "BUILDING"
+                    branchResults.all { it.second == "PASSED" } -> "PASSED"
+                    branchResults.all { it.second == "NO_RECENT_BUILDS" } -> "NO_RECENT_BUILDS"
+                    else -> "UNKNOWN"
                 }
                 prefs.edit().apply {
-                    putString("state:$fullName", state)
-                    putString("branch:$fullName", branch)
-                    putString("run:$fullName", run?.html_url)
-                    putString("run_name:$fullName", run?.name ?: run?.display_title)
-                    putString("run_sha:$fullName", run?.head_sha)
-                    putString("run_message:$fullName", run?.head_commit?.message)
-                    putLong("run_id:$fullName", run?.id ?: 0L)
-                    putString("run_updated:$fullName", run?.updated_at)
-                    putString("run_conclusion:$fullName", run?.conclusion)
-                    putInt("job_count:$fullName", jobCount)
-                    putInt("job_failed_count:$fullName", failedJobs.size)
-                    putString("job_failed_names:$fullName", failedJobs.joinToString(", "))
-                    putInt("artifact_count:$fullName", availableArtifacts.size)
-                    putString("artifact_names:$fullName", availableArtifacts.joinToString(", ") { it.name })
+                    putString("state:$fullName", aggregateState); putString("branch:$fullName", selectedBranch)
+                    putString("monitored_branches:$fullName", monitoredBranches.joinToString(","))
                     putString("repo_visibility:$fullName", if (repository.`private`) "Private" else "Public")
                 }.apply()
-                states += state
+                states += aggregateState
             } catch (cancelled: CancellationException) {
                 // WorkManager cancellation must stop promptly and must never be persisted as OFFLINE.
                 throw cancelled
