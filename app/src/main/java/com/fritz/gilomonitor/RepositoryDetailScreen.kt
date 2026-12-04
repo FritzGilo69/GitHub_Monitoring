@@ -97,6 +97,17 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var prReviews by remember { mutableStateOf<List<PullRequestReviewInfo>>(emptyList()) }
     var prFiles by remember { mutableStateOf<List<PullRequestFileInfo>>(emptyList()) }
     var prLoading by remember { mutableStateOf(false) }
+    var issuePage by remember { mutableIntStateOf(1) }
+    var pullRequestPage by remember { mutableIntStateOf(1) }
+    var releasePage by remember { mutableIntStateOf(1) }
+    var commitPage by remember { mutableIntStateOf(1) }
+    var runPage by remember { mutableIntStateOf(1) }
+    var loadingMore by remember { mutableStateOf<String?>(null) }
+    var hasMoreIssues by remember { mutableStateOf(true) }
+    var hasMorePullRequests by remember { mutableStateOf(true) }
+    var hasMoreReleases by remember { mutableStateOf(true) }
+    var hasMoreCommits by remember { mutableStateOf(true) }
+    var hasMoreRuns by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var explorerSubTab by remember { mutableIntStateOf(0) }
     var androidBuildPicker by remember { mutableStateOf(false) }
@@ -151,6 +162,57 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         }
     }
 
+    suspend fun loadNextPage(section: String) {
+        if (loadingMore != null || parts.size != 2) return
+        loadingMore = section
+        try {
+            val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+            when (section) {
+                "issues" -> {
+                    val page = issuePage + 1
+                    val next = api.issues(parts[0], parts[1], perPage = 30, page = page).filter { it.pull_request == null }
+                    issues = (issues + next).distinctBy { it.number }
+                    issuePage = page
+                    hasMoreIssues = next.size == 30
+                }
+                "pulls" -> {
+                    val page = pullRequestPage + 1
+                    val next = api.pullRequests(parts[0], parts[1], perPage = 30, page = page)
+                    pullRequests = (pullRequests + next).distinctBy { it.number }
+                    pullRequestPage = page
+                    hasMorePullRequests = next.size == 30
+                }
+                "releases" -> {
+                    val page = releasePage + 1
+                    val next = api.releases(parts[0], parts[1], perPage = 20, page = page)
+                    releases = (releases + next).distinctBy { it.id }
+                    releasePage = page
+                    hasMoreReleases = next.size == 20
+                }
+                "commits" -> {
+                    val page = commitPage + 1
+                    val next = api.commits(parts[0], parts[1], branch = branch, perPage = 10, page = page)
+                    commits = (commits + next).distinctBy { it.sha }
+                    commitPage = page
+                    hasMoreCommits = next.size == 10
+                }
+                "runs" -> {
+                    val page = runPage + 1
+                    val next = api.runs(parts[0], parts[1], perPage = 20, page = page, branch = branch).workflow_runs
+                    runs = (runs + next).distinctBy { it.id }
+                    runPage = page
+                    hasMoreRuns = next.size == 20
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Toast.makeText(context, failure.message ?: "Unable to load more $section", Toast.LENGTH_LONG).show()
+        } finally {
+            loadingMore = null
+        }
+    }
+
     suspend fun load() {
         if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
         loading = true
@@ -171,12 +233,22 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 branch = loadedBranches.first().name
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
-            runs = api.runs(parts[0], parts[1], perPage = 20, branch = branch).workflow_runs
+            runs = api.runs(parts[0], parts[1], perPage = 20, page = 1, branch = branch).workflow_runs
+            runPage = 1
+            hasMoreRuns = runs.size == 20
             workflows = loadSection("Workflows", workflows) { api.workflows(parts[0], parts[1]).workflows }
-            commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10)
-            issues = loadSection("Issues", issues) { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }
-            pullRequests = loadSection("Pull requests", pullRequests) { api.pullRequests(parts[0], parts[1]) }
-            releases = loadSection("Releases", releases) { api.releases(parts[0], parts[1]) }
+            commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10, page = 1)
+            commitPage = 1
+            hasMoreCommits = commits.size == 10
+            issues = loadSection("Issues", issues) { api.issues(parts[0], parts[1], perPage = 30, page = 1).filter { it.pull_request == null } }
+            issuePage = 1
+            hasMoreIssues = issues.size == 30
+            pullRequests = loadSection("Pull requests", pullRequests) { api.pullRequests(parts[0], parts[1], perPage = 30, page = 1) }
+            pullRequestPage = 1
+            hasMorePullRequests = pullRequests.size == 30
+            releases = loadSection("Releases", releases) { api.releases(parts[0], parts[1], perPage = 20, page = 1) }
+            releasePage = 1
+            hasMoreReleases = releases.size == 20
             languages = loadSection("Languages", languages) { api.languages(parts[0], parts[1]) }
             contributors = loadSection("Contributors", contributors) { api.contributors(parts[0], parts[1], perPage = 10) }
             rootFiles = loadSection("Repository files", rootFiles) { api.rootContents(parts[0], parts[1], branch) }
@@ -389,6 +461,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
             item { Text("Workflow history", style = MaterialTheme.typography.titleLarge) }
             if (!loading && runs.isEmpty()) item { Text("No workflow runs found for this branch.") }
+            if (hasMoreRuns) item {
+                TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("runs") } }) {
+                    Text(if (loadingMore == "runs") "Loading…" else "Load more workflow runs")
+                }
+            }
             items(runs, key = { it.id }) { run ->
                 val expanded = expandedRun == run.id
                 Card(Modifier.fillMaxWidth()) {
@@ -596,6 +673,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 }) { Text("Manage") }
                             }
                         }
+                        if (hasMoreIssues) TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("issues") } }) {
+                            Text(if (loadingMore == "issues") "Loading…" else "Load more issues")
+                        }
                         Divider()
                         Text("Pull requests (" + pullRequests.size + ")", style = MaterialTheme.typography.titleMedium)
                         if (pullRequests.isEmpty()) Text("No pull requests returned.", style = MaterialTheme.typography.bodySmall)
@@ -621,6 +701,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     pr.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("GitHub") } }
                                 }
                             }
+                        }
+                        if (hasMorePullRequests) TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("pulls") } }) {
+                            Text(if (loadingMore == "pulls") "Loading…" else "Load more pull requests")
                         }
                         Divider()
                         Text("Latest commit checks (" + checks.size + ")", style = MaterialTheme.typography.titleMedium)
@@ -652,6 +735,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     }
                                 }
                             }
+                        }
+                        if (hasMoreReleases) TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("releases") } }) {
+                            Text(if (loadingMore == "releases") "Loading…" else "Load more releases")
                         }
                     }
                 }
@@ -751,6 +837,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
             if (explorerSubTab == 2) item { Text("Recent commits", style = MaterialTheme.typography.titleLarge) }
             if (explorerSubTab == 2 && !loading && commits.isEmpty()) item { Text("No commits found for this branch.") }
+            if (explorerSubTab == 2 && hasMoreCommits) item {
+                TextButton(enabled = loadingMore == null, onClick = { scope.launch { loadNextPage("commits") } }) {
+                    Text(if (loadingMore == "commits") "Loading…" else "Load more commits")
+                }
+            }
             if (explorerSubTab == 2) items(commits, key = { it.sha }) { commit ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
