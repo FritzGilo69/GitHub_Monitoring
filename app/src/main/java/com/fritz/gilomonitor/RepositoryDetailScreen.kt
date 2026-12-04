@@ -304,6 +304,34 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         }
     }
 
+
+    pendingAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = { Text("Confirm workflow action") },
+            text = { Text("Send " + action.second + " request for run #" + action.first + " to GitHub?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAction = null
+                    scope.launch {
+                        try {
+                            val api = GitHubApiFactory.create(TokenStore(context).getToken())
+                            val response = when (action.second) {
+                                "cancel" -> api.cancelRun(parts[0], parts[1], action.first)
+                                "rerun_failed" -> api.rerunFailedJobs(parts[0], parts[1], action.first)
+                                else -> api.rerunRun(parts[0], parts[1], action.first)
+                            }
+                            error = if (response.isSuccessful) "GitHub accepted the workflow action." else "GitHub rejected action: HTTP " + response.code()
+                            if (response.isSuccessful) load()
+                        } catch (t: Throwable) {
+                            error = t.message ?: "Workflow action failed"
+                        }
+                    }
+                }) { Text("Confirm") }
+            },
+            dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Go back") } }
+        )
+    }
     if (branchPicker) AlertDialog(
         onDismissRequest = { branchPicker = false },
         title = { Text("Select branch") },
