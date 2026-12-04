@@ -88,6 +88,30 @@ class WorkflowValidationTest {
         assertTrue(WorkflowValidation.buildsAndroidApkArtifact(yaml))
     }
 
+    @Test fun recognizesKeepAwakeRepositoryAndroidCiWorkflow() {
+        val yaml = """
+            name: Android CI
+            on:
+              push:
+                branches: [main]
+              pull_request:
+              workflow_dispatch:
+            jobs:
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - name: Assemble debug
+                    run: ./gradlew --no-daemon assembleDebug
+                  - name: Upload APK
+                    uses: actions/upload-artifact@v4
+                    with:
+                      name: NG_KeepAwake-debug
+                      path: app/build/outputs/apk/debug/*.apk
+        """.trimIndent()
+        assertTrue(WorkflowValidation.supportsManualDispatch(yaml))
+        assertTrue(WorkflowValidation.buildsAndroidApkArtifact(yaml))
+    }
+
     @Test fun requiresGradleApkTaskAndUploadedArtifact() {
         assertTrue(WorkflowValidation.buildsAndroidApkArtifact(
             "run: ./gradlew assembleRelease\nuses: actions/upload-artifact@v4"))
