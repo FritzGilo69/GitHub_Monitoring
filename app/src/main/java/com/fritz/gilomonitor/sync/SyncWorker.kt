@@ -18,6 +18,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val token = runCatching { TokenStore(applicationContext).getToken() }.getOrNull()
         var failures = 0
         var authRequired = false
+        var rateLimited = false
         val states = mutableListOf<String>()
         val api = GitHubApiFactory.create(token)
         for (fullName in names) {
@@ -45,8 +46,22 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 states += state
             } catch (e: retrofit2.HttpException) {
                 failures++
-                if (e.code() == 401 || e.code() == 403) authRequired = true
-                val state = if (e.code() == 401 || e.code() == 403) "AUTH_REQUIRED" else "SYNC_ERROR"
+                val headers = e.response()?.headers()
+                val isRateLimited = e.code() == 429 ||
+                    (e.code() == 403 && (headers?.get("X-RateLimit-Remaining") == "0" ||
+                        headers?.get("Retry-After") != null))
+                val state = when {
+                    isRateLimited -> {
+                        rateLimited = true
+                        "RATE_LIMITED"
+                    }
+                    e.code() == 401 -> {
+                        authRequired = true
+                        "AUTH_REQUIRED"
+                    }
+                    e.code() == 403 -> "PERMISSION_DENIED"
+                    else -> "SYNC_ERROR"
+                }
                 prefs.edit().putString("state:$fullName", state).apply()
                 states += state
             } catch (_: Exception) {
@@ -55,7 +70,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 states += "OFFLINE"
             }
         }
-        val aggregate = aggregateTileStatus(states, authRequired, failures)
+        val aggregate = aggregateTileStatus(states, authRequired, failures, rateLimited)
         applicationContext.getSharedPreferences("gitmon_tile", Context.MODE_PRIVATE)
             .edit().putString("status", aggregate).putLong("updated_at", System.currentTimeMillis()).apply()
         GitMonTileService.requestRefresh(applicationContext)
