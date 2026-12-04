@@ -8,14 +8,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.fritz.gilomonitor.data.RepositoryStore
+import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.sync.SyncScheduler
 
 class MainActivity : ComponentActivity() {
@@ -40,28 +43,36 @@ private fun Dashboard() {
     val context = LocalContext.current
     var repositories by remember { mutableStateOf(RepositoryStore.all(context)) }
     var adding by remember { mutableStateOf(false) }
+    var authOpen by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var connected by remember { mutableStateOf(runCatching { TokenStore(context).isConnected() }.getOrDefault(false)) }
     var message by remember { mutableStateOf<String?>(null) }
     fun reload() { repositories = RepositoryStore.all(context) }
     Scaffold(
         topBar = { TopAppBar(title = { Column {
             Text("GitMon")
             Text("Universal GitHub build monitor", style = MaterialTheme.typography.labelSmall)
-        } }, actions = { IconButton(onClick = { SyncScheduler.refresh(context); message = "Sync queued" }) {
-            Icon(Icons.Default.Refresh, contentDescription = "Synchronize now")
-        } }) },
+        } }, actions = {
+            IconButton(onClick = { authOpen = true }) { Icon(Icons.Default.Key, contentDescription = "GitHub authentication") }
+            IconButton(onClick = { SyncScheduler.refresh(context); message = "Sync queued" }) {
+                Icon(Icons.Default.Refresh, contentDescription = "Synchronize now")
+            }
+        }) },
         floatingActionButton = { FloatingActionButton(onClick = { adding = true }) {
             Icon(Icons.Default.Add, contentDescription = "Add repository")
         } }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            val states = repositories.map { RepositoryStore.state(context, it) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricCard("Repositories", repositories.size.toString(), Modifier.weight(1f))
-                MetricCard("Running", states.count { it == "BUILDING" }.toString(), Modifier.weight(1f))
-                MetricCard("Failed", states.count { it == "FAILED" }.toString(), Modifier.weight(1f))
+                MetricCard("Running", repositories.count { RepositoryStore.state(context, it) == "BUILDING" }.toString(), Modifier.weight(1f))
+                MetricCard("Failed", repositories.count { RepositoryStore.state(context, it) == "FAILED" }.toString(), Modifier.weight(1f))
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
+            Text(if (connected) "GitHub account connected" else "Public repositories available · Sign in for private repositories",
+                style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(20.dp))
             Text("Monitored repositories", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
             if (repositories.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -77,8 +88,7 @@ private fun Dashboard() {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = MaterialTheme.typography.titleMedium)
-                                Text(RepositoryStore.state(context, name).replace('_', ' '),
-                                    style = MaterialTheme.typography.bodySmall)
+                                Text(RepositoryStore.state(context, name).replace('_', ' '), style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { RepositoryStore.remove(context, name); reload() }) { Text("Remove") }
                         }
@@ -98,6 +108,29 @@ private fun Dashboard() {
             if (added) { reload(); SyncScheduler.refresh(context); adding = false; input = "" }
         }) { Text("Add") } },
         dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
+    )
+    if (authOpen) AlertDialog(
+        onDismissRequest = { authOpen = false; token = "" },
+        title = { Text("GitHub access token") },
+        text = { Column {
+            Text("Use a fine-grained personal access token with read-only access to the repositories and Actions data you want to monitor. Public repositories do not require a token.")
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(token, { token = it }, label = { Text("Personal access token") },
+                visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            if (connected) TextButton(onClick = {
+                runCatching { TokenStore(context).clearToken() }
+                connected = false; token = ""; authOpen = false
+                message = "GitHub token cleared"
+            }) { Text("Disconnect") }
+        } },
+        confirmButton = { TextButton(onClick = {
+            val saved = runCatching { TokenStore(context).saveToken(token); true }.getOrDefault(false)
+            connected = saved
+            message = if (saved) "Token encrypted and saved" else "Unable to save token securely"
+            token = ""; authOpen = false
+            if (saved) SyncScheduler.refresh(context)
+        }) { Text("Save securely") } },
+        dismissButton = { TextButton(onClick = { authOpen = false; token = "" }) { Text("Cancel") } }
     )
 }
 

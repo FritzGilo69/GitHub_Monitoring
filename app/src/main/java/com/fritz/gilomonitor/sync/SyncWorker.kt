@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.fritz.gilomonitor.github.GitHubApiFactory
 import com.fritz.gilomonitor.github.normalizeState
+import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.tile.GitMonTileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,7 +14,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = applicationContext.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE)
         val names = prefs.getStringSet("names", emptySet()).orEmpty().toList()
-        val token = applicationContext.getSharedPreferences("gitmon_auth", Context.MODE_PRIVATE).getString("token", null)
+        val token = runCatching { TokenStore(applicationContext).getToken() }.getOrNull()
         var failures = 0
         var authRequired = false
         val states = mutableListOf<String>()

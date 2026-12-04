@@ -9,7 +9,8 @@ object RepositoryStore {
     fun add(context: Context, raw: String): Boolean {
         val value = raw.trim().removeSuffix(".git").trimEnd('/')
             .removePrefix("https://github.com/").removePrefix("http://github.com/")
-        if (!value.matches(Regex("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}"))) return false
+        if (!value.matches(Regex("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")) ||
+            value.split('/').any { it == "." || it == ".." }) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val names = prefs.getStringSet("names", emptySet()).orEmpty().toMutableSet()
         if (names.any { it.equals(value, true) }) return false
