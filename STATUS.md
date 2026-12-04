@@ -1,42 +1,80 @@
 # GitMon Implementation Status
 
-This is an engineering progress ledger, not a release-readiness claim.
+This is the engineering ledger for the current `main` branch. "Implemented" means source code exists; "verified" means the relevant automated or device test has passed. These are tracked separately.
 
-## Implemented in the current branch
+## Implemented in source
 
-- Android Gradle project and application ID `com.fritz.gilomonitor`.
-- Compose dark-first dashboard and basic repository add/remove.
-- Arbitrary GitHub `owner/repository` or HTTPS repository URL input.
-- GitHub REST calls for repository metadata, branches, commits, Actions runs, jobs, artifacts, workflows, issues, pull requests, releases, languages, contributors, check runs, and root directory contents.
-- Workflow status normalization that does not classify neutral/skipped as failure.
-- Confirmed workflow operations: cancel active runs, rerun failed jobs, rerun complete runs, and manually dispatch discovered workflows on the selected branch.
-- Repository root file listing with links to inspect files and directories on GitHub.
-- Latest run summary and best-effort job outcome summary persisted locally and displayed with a direct GitHub run link.
-- Manual refresh and unique periodic WorkManager scheduling (15-minute minimum, subject to Android deferral).
-- Native Quick Settings TileService declaration, status projection, and tap-to-refresh/open behavior.
-- Encrypted token storage via AndroidX Security Crypto and a token-entry dialog.
-- Vector launcher/Quick Settings assets.
-- Initial unit tests for workflow-state normalization.
-- GitHub Actions workflow for debug build, unit tests, lint, and APK artifact upload.
+### Repository and GitHub data
+- Add/remove arbitrary `owner/repository` names and HTTPS GitHub URLs; multiple repositories.
+- Dashboard search, build-state filters, repository visibility, latest run, job and artifact summaries.
+- Repository metadata, branches, commits, workflow runs, jobs, artifacts, workflows, check runs, issues, pull requests, releases, languages, contributors, and repository contents.
+- Branch selection, branch comparison, nested Explorer navigation, file preview with size and text limits.
+- Pagination for branches, issues, pull requests, releases, contributors, commits, and workflow runs.
+- Workflow dispatch input parsing and validation; unsupported manual-dispatch workflows are rejected.
+- Android APK build workflow dispatch checks and APK file-picker installation handoff.
+- Issue create/edit/comment/close/reopen; PR review and changed-file summaries.
+- Workflow cancel, rerun, and rerun-failed-jobs actions.
 
-## Not yet implemented
+### Monitoring, notifications and Android integration
+- WorkManager periodic sync (15-minute minimum, subject to Android scheduling) and queued manual refresh.
+- Quick Settings TileService reads cached state and can enqueue a refresh without requiring the Activity to be open; tile editor/device behavior remains unverified.
+- Failure and recovery notification channel and runtime Android 13+ notification permission request.
+- Per-repository Alerts switch.
+- Failure notifications deduplicated by workflow run ID; recovery notification on failed-to-passed transition.
+- Repository-scoped cached state is cleared when a repository is removed.
+- Failed section requests preserve previously loaded section data and surface warnings; load cancellation is propagated.
 
-- Issues, pull requests, releases, language breakdown, and top-contributor inspection are implemented in the repository explorer.
-- Room entities/DAO/database and migrations (currently repository/run cache uses SharedPreferences).
-- DataStore-backed settings and per-repository preferences.
-- OAuth Device Flow, token scopes/permission diagnostics, token validation/revocation checks.
-- Branch selection and branch-specific workflow/commit browsing are implemented; branch comparison and independent per-branch monitor schedules remain pending.
-- Latest commit check-run inspection is implemented; full commit-status comparison and pagination remain pending.
-- Workflow detail and job/step inspection UI; direct job-log navigation is available, but bounded in-app log retrieval remains pending.
-- Artifact listing and authenticated Android Download Manager handoff are implemented; archive validation and APK inspection/install handoff remain pending.
-- Notification event detection, deduplication, channels, and per-repository controls.
-- ETag/conditional requests, robust rate-limit parsing, retry-after scheduling, and request cancellation.
-- Repository rename/transfer/deletion reconciliation and configurable retention.
-- Full accessibility, light/dynamic themes, tablet layouts, and diagnostics screens.
-- Instrumentation tests and real emulator Quick Settings editor verification.
+### Authentication and artifacts
+- GitHub personal access token encrypted at rest with AndroidX Security Crypto.
+- In-app token validation against GitHub's authenticated-user endpoint; reports account identity, available classic OAuth scopes, accepted scopes where returned, and rate-limit remaining.
+- Fine-grained PAT permission details are not exposed by the classic OAuth scope headers; users are directed to GitHub settings for those permissions.
+- Authenticated artifact ZIP downloads, safe redirect behavior, progress, cancellation, temporary-file cleanup, APK extraction, sharing and installer handoff.
+- APK extraction enforces a 512 MB limit and uses a temporary output file.
 
-## Verification
+### Tests and CI
+- Unit tests exist for workflow-state normalization, workflow input validation, Android project detection, and status aggregation.
+- GitHub Actions workflow assembles a debug APK, runs unit tests and Android lint, then uploads the APK when all preceding steps pass.
 
-- GitHub source commits and repository tree were verified through GitHub.
-- GitHub Actions was triggered for the initial vertical-slice commits. At last inspection, the builds were still running; no successful build/test/lint result is claimed.
-- No Android emulator is attached to this execution environment. Tile registration, tile editor behavior, process recovery, and APK installation remain unverified on-device.
+## Still incomplete or requiring additional implementation
+
+### Persistence and settings
+- Room database entities, DAOs, database migrations, and migration from the current SharedPreferences cache.
+- DataStore-backed app settings and per-repository settings. The current Alerts toggle is persisted in SharedPreferences.
+- Durable, structured sync history and configurable cache/download retention.
+
+### Authentication
+- OAuth Device Flow. This requires a registered GitHub OAuth App client ID; no client ID is configured in this repository.
+- Token revocation/status monitoring and complete fine-grained repository permission diagnostics.
+- Clear, action-specific permission guidance for every write operation.
+
+### Monitoring and API reliability
+- ETag / conditional request caching and 304 handling.
+- Full rate-limit model, reset-time display, Retry-After scheduling, and adaptive request budgeting.
+- Consistent request cancellation across all API and UI flows.
+- Per-repository and per-branch monitoring schedules.
+- More complete repository rename, transfer, deletion, archived and access-loss reconciliation.
+- Better sync outcome history and diagnostics for partial failures.
+
+### GitHub feature depth
+- Complete in-app workflow detail, bounded logs and step-level navigation.
+- Full commit status/check comparison across selected commits.
+- More complete PR review conversations and review actions.
+- Comprehensive artifact archive validation, multiple APK selection, download history, resumable/background download recovery, and package metadata inspection.
+- Android project detection based on parsing Gradle settings and application plugins for arbitrary module names; current detection covers common module directory names.
+- Filter the Build APK workflow picker before selection based on verified APK artifact production.
+
+### UI, accessibility and device coverage
+- Full professional UI refinement and visual consistency review across all screens.
+- Complete light theme, system theme selection and dynamic color.
+- Accessibility audit: semantics, TalkBack, contrast, font scaling and touch targets.
+- Tablet / foldable adaptive layouts.
+- Dedicated diagnostics and settings screens.
+- Instrumentation and Compose UI tests.
+- Real-device/emulator verification for Quick Settings editor, background process recovery, reboot behavior, notification delivery, downloads and APK installation.
+
+## Verification snapshot
+
+- Latest known completed CI for the earlier commit `0eec7a41`: debug APK assembly, unit tests and lint passed.
+- Newer changes for token diagnostics, cancellable artifact downloads, notification preferences and stale-data handling are committed after that run; their CI must complete before those changes are considered build-verified.
+- No emulator is attached to the current execution environment. Quick Settings, notification delivery, installer handoff and process-death behavior are not device-verified.
+- Do not treat a source commit, queued workflow, or APK assembly alone as a release-ready build.
