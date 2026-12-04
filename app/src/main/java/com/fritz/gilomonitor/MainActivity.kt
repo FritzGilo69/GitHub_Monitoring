@@ -93,6 +93,8 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var browseRepositories by remember { mutableStateOf(false) }
     var browseLoading by remember { mutableStateOf(false) }
     var browseError by remember { mutableStateOf<String?>(null) }
+    var browsePage by remember { mutableIntStateOf(1) }
+    var browseHasMore by remember { mutableStateOf(false) }
     var accountRepositories by remember { mutableStateOf<List<UserRepositoryInfo>>(emptyList()) }
     var repositorySearch by remember { mutableStateOf("") }
     var authOpen by remember { mutableStateOf(false) }
@@ -424,13 +426,18 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                             browseRepositories = true
                             browseLoading = true
                             browseError = null
+                            browsePage = 1
+                            browseHasMore = false
+                            accountRepositories = emptyList()
                             repositorySearch = ""
                             scope.launch {
                                 try {
                                     val savedToken = TokenStore(context).getToken()
                                         ?: throw IllegalStateException("Connect GitHub with a token that has Metadata: read access first.")
-                                    accountRepositories = GitHubApiFactory.create(savedToken)
+                                    val firstPage = GitHubApiFactory.create(savedToken)
                                         .userRepositories(perPage = 100, page = 1)
+                                    accountRepositories = firstPage
+                                    browseHasMore = firstPage.size == 100
                                     if (accountRepositories.isEmpty()) {
                                         browseError = "No repositories are visible to this token. Check its repository access and Metadata: read permission."
                                     }
@@ -482,7 +489,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                 )
                 if (browseLoading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Loading the 100 most recently updated repositories available to this token…", style = MaterialTheme.typography.bodySmall)
+                    Text("Loading repositories from GitHub…", style = MaterialTheme.typography.bodySmall)
                 }
                 browseError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 val filteredRepositories = accountRepositories.filter {
@@ -518,6 +525,34 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                                 )
                             }
                         }
+                    }
+                    if (browseHasMore) item {
+                        OutlinedButton(
+                            enabled = !browseLoading,
+                            onClick = {
+                                browseLoading = true
+                                browseError = null
+                                scope.launch {
+                                    try {
+                                        val savedToken = TokenStore(context).getToken()
+                                            ?: throw IllegalStateException("Reconnect GitHub to continue browsing repositories.")
+                                        val nextPage = browsePage + 1
+                                        val next = GitHubApiFactory.create(savedToken)
+                                            .userRepositories(perPage = 100, page = nextPage)
+                                        accountRepositories = (accountRepositories + next).distinctBy { it.full_name }
+                                        browsePage = nextPage
+                                        browseHasMore = next.size == 100
+                                    } catch (failure: Throwable) {
+                                        browseError = if (failure is retrofit2.HttpException)
+                                            "Unable to load repository page ${browsePage + 1} (HTTP ${failure.code()}). Check token access and try again."
+                                        else failure.message ?: "Unable to load more repositories."
+                                    } finally {
+                                        browseLoading = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Load more repositories") }
                     }
                 }
             }
