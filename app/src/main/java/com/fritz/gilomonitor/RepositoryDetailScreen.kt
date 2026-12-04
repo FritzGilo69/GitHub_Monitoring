@@ -41,6 +41,33 @@ import com.fritz.gilomonitor.security.TokenStore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import java.time.Instant
+
+private suspend fun awaitDispatchedWorkflowRun(
+    api: GitHubApi,
+    owner: String,
+    repo: String,
+    workflowId: Long,
+    branch: String,
+    dispatchedAt: String
+): WorkflowRun? {
+    var latest: WorkflowRun? = null
+    repeat(90) {
+        val matchingRun = api.runs(owner, repo, perPage = 100, page = 1, branch = branch)
+            .workflow_runs.firstOrNull { run ->
+                run.workflow_id == workflowId &&
+                    run.event == "workflow_dispatch" &&
+                    (run.created_at ?: "") >= dispatchedAt
+            }
+        if (matchingRun != null) {
+            latest = matchingRun
+            if (matchingRun.status == "completed") return matchingRun
+        }
+        delay(2_000)
+    }
+    return latest
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1247,12 +1274,26 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             if (inputs.isNotEmpty()) {
                                 dispatchInputDialog = true
                             } else {
+                                val dispatchedAt = Instant.now().toString()
                                 val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                     WorkflowDispatchRequest(ref = branch))
-                                dispatchMessage = if (response.isSuccessful)
-                                    "Workflow dispatch accepted. Refresh workflow history in a few seconds."
-                                else workflowDispatchError(response.code(), response.errorBody()?.string())
-                                if (response.isSuccessful) load()
+                                if (response.isSuccessful) {
+                                    dispatchMessage = "Build queued on GitHub. Waiting for the APK build to finish…"
+                                    val completedRun = awaitDispatchedWorkflowRun(api, parts[0], parts[1],
+                                        workflow.id, branch, dispatchedAt)
+                                    if (completedRun != null) {
+                                        expandedRun = completedRun.id
+                                        load()
+                                        dispatchMessage = if (completedRun.conclusion == "success")
+                                            "APK build completed successfully. Open the expanded run under Actions to download and install its APK artifact."
+                                        else if (completedRun.status == "completed")
+                                            "APK build finished with status: ${completedRun.conclusion ?: "failure"}. Open the expanded run under Actions to inspect its logs."
+                                        else "Build was dispatched, but GitHub has not completed it yet. The run is now available in workflow history."
+                                    } else {
+                                        load()
+                                        dispatchMessage = "GitHub accepted the build, but no matching run appeared within 3 minutes. Check Actions permissions and workflow history."
+                                    }
+                                } else dispatchMessage = workflowDispatchError(response.code(), response.errorBody()?.string())
                             }
                         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1332,13 +1373,27 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             scope.launch {
                                 try {
                                     val api = GitHubApiFactory.create(TokenStore(context).getToken())
+                                    val dispatchedAt = Instant.now().toString()
                                     val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                         WorkflowDispatchRequest(ref = branch,
                                             inputs = dispatchInputValues.filterValues { it.isNotBlank() }))
-                                    dispatchMessage = if (response.isSuccessful)
-                                        "Workflow dispatch accepted. Refresh workflow history in a few seconds."
-                                    else workflowDispatchError(response.code(), response.errorBody()?.string())
-                                    if (response.isSuccessful) load()
+                                    if (response.isSuccessful) {
+                                        dispatchMessage = "Build queued on GitHub. Waiting for the APK build to finish…"
+                                        val completedRun = awaitDispatchedWorkflowRun(api, parts[0], parts[1],
+                                            workflow.id, branch, dispatchedAt)
+                                        if (completedRun != null) {
+                                            expandedRun = completedRun.id
+                                            load()
+                                            dispatchMessage = if (completedRun.conclusion == "success")
+                                                "APK build completed successfully. Open the expanded run under Actions to download and install its APK artifact."
+                                            else if (completedRun.status == "completed")
+                                                "APK build finished with status: ${completedRun.conclusion ?: "failure"}. Open the expanded run under Actions to inspect its logs."
+                                            else "Build was dispatched, but GitHub has not completed it yet. The run is now available in workflow history."
+                                        } else {
+                                            load()
+                                            dispatchMessage = "GitHub accepted the build, but no matching run appeared within 3 minutes. Check Actions permissions and workflow history."
+                                        }
+                                    } else dispatchMessage = workflowDispatchError(response.code(), response.errorBody()?.string())
                                 } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
