@@ -1,7 +1,12 @@
 package com.fritz.gilomonitor
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
@@ -11,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,6 +65,12 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
     var refreshVersion by remember { mutableIntStateOf(0) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        message = if (granted) "Build failure and recovery notifications enabled."
+            else "Notifications are disabled. Enable them in Android app settings to receive build alerts."
+    }
     DisposableEffect(cache) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "names") repositories = RepositoryStore.all(context)
@@ -76,6 +88,15 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
             IconButton(onClick = { authOpen = true }) { Icon(Icons.Default.Key, contentDescription = "GitHub authentication") }
             IconButton(onClick = { SyncScheduler.refresh(context); message = "Sync queued" }) {
                 Icon(Icons.Default.Refresh, contentDescription = "Synchronize now")
+            }
+            IconButton(onClick = {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                        message = "Build notifications are already enabled."
+                    } else notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else message = "Build notifications are enabled by Android system settings."
+            }) {
+                Icon(Icons.Default.Notifications, contentDescription = "Enable build notifications")
             }
         }) },
         floatingActionButton = { FloatingActionButton(onClick = { adding = true }) {
