@@ -19,13 +19,14 @@ This is an engineering progress ledger, not a release-readiness claim.
 
 ## Not yet implemented
 
+- Issues, pull requests, releases, language breakdown, and top-contributor inspection are implemented in the repository explorer.
 - Room entities/DAO/database and migrations (currently repository/run cache uses SharedPreferences).
 - DataStore-backed settings and per-repository preferences.
 - OAuth Device Flow, token scopes/permission diagnostics, token validation/revocation checks.
-- Multi-branch selection and branch-specific monitor configurations.
-- Complete commit/check-run/commit-status comparison and pagination.
-- Workflow detail, step detail, log retrieval and bounded log inspection UI (job outcome count is now shown on repository cards).
-- Artifact listing UI, authenticated artifact downloads, archive validation, APK inspection/install handoff.
+- Branch selection and branch-specific workflow/commit browsing are implemented; branch comparison and independent per-branch monitor schedules remain pending.
+- Latest commit check-run inspection is implemented; full commit-status comparison and pagination remain pending.
+- Workflow detail and job/step inspection UI; direct job-log navigation is available, but bounded in-app log retrieval remains pending.
+- Artifact listing and authenticated Android Download Manager handoff are implemented; archive validation and APK inspection/install handoff remain pending.
 - Notification event detection, deduplication, channels, and per-repository controls.
 - ETag/conditional requests, robust rate-limit parsing, retry-after scheduling, and request cancellation.
 - Repository rename/transfer/deletion reconciliation and configurable retention.
