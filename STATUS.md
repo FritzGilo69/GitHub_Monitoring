@@ -60,7 +60,7 @@ This is the engineering ledger for the current `main` branch. "Implemented" mean
 - Full commit status/check comparison across selected commits.
 - More complete PR review conversations and review actions.
 - Comprehensive artifact archive validation, multiple APK selection, download history, resumable/background download recovery, and package metadata inspection.
-- Gradle settings and application-plugin inspection now detects arbitrary included module paths (up to 24 candidates) and rejects library-only modules; dynamic Gradle includes and unusual plugin aliases still need coverage.
+- Gradle settings and application-plugin inspection now detects arbitrary included module paths (up to 12 candidates) and rejects library-only modules; dynamic Gradle includes and unusual plugin aliases still need coverage.
 - Filter the Build APK workflow picker before selection based on verified APK artifact production.
 
 ### UI, accessibility and device coverage
@@ -74,7 +74,7 @@ This is the engineering ledger for the current `main` branch. "Implemented" mean
 
 ## Verification snapshot
 
-- Latest known completed CI for the earlier commit `0eec7a41`: debug APK assembly, unit tests and lint passed.
-- Newer changes for token diagnostics, cancellable artifact downloads, notification preferences and stale-data handling are committed after that run; their CI must complete before those changes are considered build-verified.
+- CI run #114 for commit `39c254a5` completed successfully: debug APK assembly, unit tests, Android lint, and debug APK artifact upload all passed.
+- The subsequent WorkManager cancellation-propagation change is committed after run #114; its CI must complete before that change is considered build-verified.
 - No emulator is attached to the current execution environment. Quick Settings, notification delivery, installer handoff and process-death behavior are not device-verified.
 - Do not treat a source commit, queued workflow, or APK assembly alone as a release-ready build.
