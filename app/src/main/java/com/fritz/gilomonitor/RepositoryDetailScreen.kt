@@ -856,7 +856,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             }
                                         }
                                         artifactProgress[artifact.id]?.let { progress ->
-                                            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                                            if (progress < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                            else LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                                         }
                                         artifactMessages[artifact.id]?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
                                     }
