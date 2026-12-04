@@ -2,6 +2,7 @@ package com.fritz.gilomonitor.github
 
 import android.content.Context
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.ensureActive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -92,7 +93,7 @@ object ArtifactDownloader {
         })
     }
 
-    suspend fun extractFirstApk(context: Context, archive: File): File =
+    suspend fun extractFirstApk(context: Context, archive: File): File? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val outputDirectory = File(context.cacheDir, "artifacts").apply { mkdirs() }
             ZipFile(archive).use { zip ->
