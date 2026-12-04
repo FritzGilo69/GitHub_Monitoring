@@ -101,12 +101,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var pullRequestPage by remember { mutableIntStateOf(1) }
     var releasePage by remember { mutableIntStateOf(1) }
     var commitPage by remember { mutableIntStateOf(1) }
+    var contributorPage by remember { mutableIntStateOf(1) }
     var runPage by remember { mutableIntStateOf(1) }
     var loadingMore by remember { mutableStateOf<String?>(null) }
     var hasMoreIssues by remember { mutableStateOf(true) }
     var hasMorePullRequests by remember { mutableStateOf(true) }
     var hasMoreReleases by remember { mutableStateOf(true) }
     var hasMoreCommits by remember { mutableStateOf(true) }
+    var hasMoreContributors by remember { mutableStateOf(true) }
     var hasMoreRuns by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var explorerSubTab by remember { mutableIntStateOf(0) }
@@ -190,6 +192,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     releasePage = page
                     hasMoreReleases = next.size == 20
                 }
+                "contributors" -> {
+                    val page = contributorPage + 1
+                    val next = api.contributors(parts[0], parts[1], perPage = 10, page = page)
+                    contributors = (contributors + next).distinctBy { it.login }
+                    contributorPage = page
+                    hasMoreContributors = next.size == 10
+                }
                 "commits" -> {
                     val page = commitPage + 1
                     val next = api.commits(parts[0], parts[1], branch = branch, perPage = 10, page = page)
@@ -252,7 +261,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             releasePage = 1
             hasMoreReleases = releases.size == 20
             languages = loadSection("Languages", languages) { api.languages(parts[0], parts[1]) }
-            contributors = loadSection("Contributors", contributors) { api.contributors(parts[0], parts[1], perPage = 10) }
+            contributors = loadSection("Contributors", contributors) { api.contributors(parts[0], parts[1], perPage = 10, page = 1) }
+            contributorPage = 1
+            hasMoreContributors = contributors.size == 10
             rootFiles = loadSection("Repository files", rootFiles) { api.rootContents(parts[0], parts[1], branch) }
             explorerFiles = rootFiles
             explorerPath = ""
@@ -767,7 +778,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         Divider()
                         Text("Top contributors", style = MaterialTheme.typography.labelLarge)
                         if (contributors.isEmpty()) Text("Contributor data unavailable.")
-                        contributors.take(8).forEach { contributor ->
+                        contributors.forEach { contributor ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 TextButton(onClick = { contributor.html_url?.let { uri.openUri(it) } }) {
                                     Text(contributor.login)
@@ -775,6 +786,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 Text(contributor.contributions.toString() + " contributions",
                                     style = MaterialTheme.typography.labelSmall)
                             }
+                        }
+                        if (hasMoreContributors) TextButton(enabled = loadingMore == null,
+                            onClick = { scope.launch { loadNextPage("contributors") } }) {
+                            Text(if (loadingMore == "contributors") "Loading…" else "Load more contributors")
                         }
                     }
                 }
