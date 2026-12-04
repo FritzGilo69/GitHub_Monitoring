@@ -35,6 +35,7 @@ data class WorkflowJob(
 data class WorkflowStep(val name: String?, val status: String?, val conclusion: String?, val number: Int?)
 data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
 data class GitHubUser(val login: String?)
+data class ContributorInfo(val login: String, val contributions: Int, val avatar_url: String?, val html_url: String?)
 data class IssueInfo(
     val number: Int, val title: String, val state: String, val html_url: String?,
     val user: GitHubUser?, val comments: Int = 0, val created_at: String?, val updated_at: String?,
@@ -81,6 +82,11 @@ interface GitHubApi {
     suspend fun jobs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): JobsResponse
 
+    @GET("repos/{owner}/{repo}/languages")
+    suspend fun languages(@Path("owner") owner: String, @Path("repo") repo: String): Map<String, Long>
+    @GET("repos/{owner}/{repo}/contributors")
+    suspend fun contributors(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 10, @Query("page") page: Int = 1): List<ContributorInfo>
     @GET("repos/{owner}/{repo}/issues")
     suspend fun issues(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("state") state: String = "all", @Query("per_page") perPage: Int = 30,
