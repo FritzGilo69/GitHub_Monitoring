@@ -15,6 +15,6 @@ object SyncScheduler {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, java.time.Duration.ofSeconds(30)).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("gitmon-manual-sync", ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork("gitmon-manual-sync", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 }
