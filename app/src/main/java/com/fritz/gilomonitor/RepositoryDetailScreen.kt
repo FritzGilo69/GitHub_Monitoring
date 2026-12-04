@@ -89,6 +89,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var artifactBusy by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var artifactJobs by remember { mutableStateOf<Map<Long, Job>>(emptyMap()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
+    var runDetailsRequestId by remember { mutableIntStateOf(0) }
+    var issueDetailsRequestId by remember { mutableIntStateOf(0) }
+    var prDetailsRequestId by remember { mutableIntStateOf(0) }
     var compareBranch by remember { mutableStateOf<String?>(null) }
     var compareResult by remember { mutableStateOf<CompareResponse?>(null) }
     var comparePicker by remember { mutableStateOf(false) }
@@ -254,6 +257,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         error = null
         sectionWarnings = emptyList()
         explorerRequestId++
+        runDetailsRequestId++
+        issueDetailsRequestId++
+        prDetailsRequestId++
         explorerLoading = false
         previewRequestId++
         previewLoading = false
@@ -591,13 +597,18 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
                                 scope.launch {
+                                    val requestId = ++runDetailsRequestId
                                     expandedRun = if (expanded) null else run.id
                                     jobs = emptyList(); artifacts = emptyList()
                                     if (!expanded) {
                                         try {
                                             val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
-                                            jobs = api.jobs(parts[0], parts[1], run.id).jobs
-                                            artifacts = api.artifacts(parts[0], parts[1], run.id).artifacts.filterNot { it.expired }
+                                            val loadedJobs = api.jobs(parts[0], parts[1], run.id).jobs
+                                            val loadedArtifacts = api.artifacts(parts[0], parts[1], run.id).artifacts.filterNot { it.expired }
+                                            if (requestId == runDetailsRequestId && expandedRun == run.id) {
+                                                jobs = loadedJobs
+                                                artifacts = loadedArtifacts
+                                            }
                                         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) { error = t.message ?: "Unable to load run details" }
@@ -822,6 +833,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     Text(issue.state.uppercase() + " · " + issue.comments + " comments", style = MaterialTheme.typography.labelSmall)
                                 }
                                 TextButton(onClick = {
+                                    val requestId = ++issueDetailsRequestId
                                     selectedIssue = issue
                                     issueEditTitle = issue.title
                                     issueEditBody = issue.body.orEmpty()
@@ -829,16 +841,22 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     scope.launch {
                                         issueManageLoading = true
                                         try {
-                                            issueComments = GitHubApiFactory.create(
+                                            val loadedComments = GitHubApiFactory.create(
                                                 runCatching { TokenStore(context).getToken() }.getOrNull()
                                             ).issueComments(parts[0], parts[1], issue.number)
+                                            if (requestId == issueDetailsRequestId && selectedIssue?.number == issue.number) {
+                                                issueComments = loadedComments
+                                            }
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (failure: Throwable) {
-                                            issueComments = emptyList()
-                                            error = failure.message ?: "Unable to load issue comments"
+                                            if (requestId == issueDetailsRequestId) {
+                                                issueComments = emptyList()
+                                                error = failure.message ?: "Unable to load issue comments"
+                                            }
+                                        } finally {
+                                            if (requestId == issueDetailsRequestId) issueManageLoading = false
                                         }
-                                        issueManageLoading = false
                                     }
                                 }) { Text("Manage") }
                             }
@@ -858,17 +876,23 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 Row {
                                     TextButton(onClick = {
                                         scope.launch {
+                                            val requestId = ++prDetailsRequestId
                                             prLoading = true
                                             try {
                                                 val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
-                                                selectedPr = api.pullRequestDetail(parts[0], parts[1], pr.number)
-                                                prReviews = api.pullRequestReviews(parts[0], parts[1], pr.number)
-                                                prFiles = api.pullRequestFiles(parts[0], parts[1], pr.number)
+                                                val detail = api.pullRequestDetail(parts[0], parts[1], pr.number)
+                                                val reviews = api.pullRequestReviews(parts[0], parts[1], pr.number)
+                                                val files = api.pullRequestFiles(parts[0], parts[1], pr.number)
+                                                if (requestId == prDetailsRequestId) {
+                                                    selectedPr = detail
+                                                    prReviews = reviews
+                                                    prFiles = files
+                                                }
                                             } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
                                                 error = t.message ?: "Unable to load pull request details"
-                                            } finally { prLoading = false }
+                                            } finally { if (requestId == prDetailsRequestId) prLoading = false }
                                         }
                                     }) { Text("Review details") }
                                     pr.html_url?.let { link -> TextButton(onClick = { uri.openUri(link) }) { Text("GitHub") } }
