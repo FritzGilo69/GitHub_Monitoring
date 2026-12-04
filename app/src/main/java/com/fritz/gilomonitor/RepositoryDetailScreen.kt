@@ -134,6 +134,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var androidBuildPicker by remember { mutableStateOf(false) }
     var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
     var explorerRequestId by remember { mutableIntStateOf(0) }
+    var previewRequestId by remember { mutableIntStateOf(0) }
     var previewTitle by remember { mutableStateOf<String?>(null) }
     var previewContent by remember { mutableStateOf<String?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
@@ -251,6 +252,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         loading = true
         error = null
         sectionWarnings = emptyList()
+        explorerRequestId++
+        explorerLoading = false
+        previewRequestId++
+        previewLoading = false
         try {
             val token = runCatching { TokenStore(context).getToken() }.getOrNull()
             val api = GitHubApiFactory.create(token)
@@ -322,6 +327,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             file.html_url?.let { uri.openUri(it) }
             return
         }
+        val requestId = ++previewRequestId
         previewTitle = file.path
         previewContent = null
         previewError = null
@@ -335,14 +341,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     throw IllegalStateException("GitHub did not return previewable text for this file.")
                 }
                 val decoded = Base64.decode(response.content, Base64.DEFAULT).toString(Charsets.UTF_8)
-                previewContent = decoded.take(80000)
-                if (decoded.length > 80000) previewError = "Preview truncated at 80,000 characters."
+                if (requestId == previewRequestId) {
+                    previewContent = decoded.take(80000)
+                    if (decoded.length > 80000) previewError = "Preview truncated at 80,000 characters."
+                }
             } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
-                previewError = failure.message ?: "Unable to preview file"
+                if (requestId == previewRequestId) previewError = failure.message ?: "Unable to preview file"
             } finally {
-                previewLoading = false
+                if (requestId == previewRequestId) previewLoading = false
             }
         }
     }
@@ -785,9 +793,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     Text("Track collaboration, code quality and published builds without mixing unrelated lists.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WorkspaceMetric("Issues", issues.size, Modifier.weight(1f))
-                        WorkspaceMetric("Pull requests", pullRequests.size, Modifier.weight(1f))
-                        WorkspaceMetric("Releases", releases.size, Modifier.weight(1f))
+                        WorkspaceMetric("Issues loaded", issues.size, Modifier.weight(1f))
+                        WorkspaceMetric("PRs loaded", pullRequests.size, Modifier.weight(1f))
+                        WorkspaceMetric("Releases loaded", releases.size, Modifier.weight(1f))
                     }
                     ScrollableTabRow(selectedTabIndex = communitySubTab, edgePadding = 0.dp) {
                         listOf("Issues", "Pull requests", "Checks", "Releases").forEachIndexed { index, label ->
@@ -819,10 +827,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     issueCommentText = ""
                                     scope.launch {
                                         issueManageLoading = true
-                                        issueComments = runCatching {
-                                            GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
-                                                .issueComments(parts[0], parts[1], issue.number)
-                                        }.getOrDefault(emptyList())
+                                        try {
+                                            issueComments = GitHubApiFactory.create(
+                                                runCatching { TokenStore(context).getToken() }.getOrNull()
+                                            ).issueComments(parts[0], parts[1], issue.number)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Throwable) {
+                                            issueComments = emptyList()
+                                            error = failure.message ?: "Unable to load issue comments"
+                                        }
                                         issueManageLoading = false
                                     }
                                 }) { Text("Manage") }
