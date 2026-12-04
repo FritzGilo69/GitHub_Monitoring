@@ -56,6 +56,8 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var token by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf(runCatching { TokenStore(context).isConnected() }.getOrDefault(false)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("All") }
     var refreshVersion by remember { mutableIntStateOf(0) }
     DisposableEffect(cache) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -92,8 +94,17 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
             Text(if (connected) "GitHub account connected" else "Public repositories available · Sign in for private repositories",
                 style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(20.dp))
-            Text("Monitored repositories", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
+            Text("Repositories", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Search owner or repository") },
+                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("All", "Running", "Failed", "Passed").forEach { filter ->
+                    FilterChip(selected = statusFilter == filter, onClick = { statusFilter = filter }, label = { Text(filter) })
+                }
+            }
+            Spacer(Modifier.height(4.dp))
             if (repositories.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Nothing monitored yet", style = MaterialTheme.typography.titleMedium)
@@ -102,7 +113,15 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                     Button(onClick = { adding = true }) { Text("Add repository") }
                 }
             } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(repositories, key = { it }) { name ->
+                items(repositories.filter { name ->
+                    val state = RepositoryStore.state(context, name)
+                    name.contains(searchQuery, ignoreCase = true) && when (statusFilter) {
+                        "Running" -> state == "BUILDING"
+                        "Failed" -> state == "FAILED"
+                        "Passed" -> state == "PASSED"
+                        else -> true
+                    }
+                }, key = { it }) { name ->
                     val state = RepositoryStore.state(context, name)
                     val branch = cache.getString("branch:$name", "main") ?: "main"
                     val runName = cache.getString("run_name:$name", null)
@@ -115,9 +134,9 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                     val artifactNames = cache.getString("artifact_names:$name", "").orEmpty()
                     val commitMessage = cache.getString("run_message:$name", null)
                     Card(Modifier.fillMaxWidth().clickable { onRepositoryClick(name) }) {
-                        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
-                                Text(name, style = MaterialTheme.typography.titleMedium)
+                                Text(name, style = MaterialTheme.typography.titleSmall)
                                 Text("Branch: $branch", style = MaterialTheme.typography.labelSmall)
                                 Text(state.replace('_', ' '), color = when (state) {
                                     "FAILED" -> MaterialTheme.colorScheme.error
