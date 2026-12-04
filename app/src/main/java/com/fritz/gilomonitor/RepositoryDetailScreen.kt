@@ -57,6 +57,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
     }
     var branch by remember { mutableStateOf(prefs.getString("branch:$repository", null) ?: "main") }
+    var defaultBranch by remember { mutableStateOf("main") }
     var branches by remember { mutableStateOf<List<BranchInfo>>(emptyList()) }
     var runs by remember { mutableStateOf<List<WorkflowRun>>(emptyList()) }
     var commits by remember { mutableStateOf<List<CommitInfo>>(emptyList()) }
@@ -283,6 +284,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             val token = runCatching { TokenStore(context).getToken() }.getOrNull()
             val api = GitHubApiFactory.create(token)
             val repoInfo = api.repository(parts[0], parts[1])
+            defaultBranch = repoInfo.default_branch.ifBlank { "main" }
             val savedBranch = prefs.getString("branch:$repository", null)
             if (savedBranch == null && repoInfo.default_branch.isNotBlank()) {
                 branch = repoInfo.default_branch
@@ -507,7 +509,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             val unreadable = mutableListOf<String>()
                                             availableWorkflows.forEach { workflow ->
                                                 try {
-                                                    val definition = api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), branch)
+                                                    // GitHub requires workflow_dispatch definitions to be present on the repository default branch.
+                                                    // The dispatch request below still targets the user's selected branch.
+                                                    val workflowRef = defaultBranch.ifBlank { "main" }
+                                                    val definition = api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), workflowRef)
                                                     val yaml = if (definition.encoding.equals("base64", true)) {
                                                         Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
                                                     } else definition.content
@@ -516,12 +521,12 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                 } catch (cancelled: CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Throwable) {
-                                                    unreadable += workflow.name + ": " + (failure.message ?: "not readable on branch $branch")
+                                                    unreadable += workflow.name + ": " + (failure.message ?: "not readable on default branch $defaultBranch")
                                                 }
                                             }
                                             apkWorkflows = eligible
                                             if (eligible.isEmpty()) apkWorkflowScanError = buildString {
-                                                append("No eligible APK workflow was found on branch '$branch'. ")
+                                                append("No eligible APK workflow was found on the repository default branch '$defaultBranch'. ")
                                                 append("The workflow must declare workflow_dispatch, run an Android APK Gradle task, and upload the APK with actions/upload-artifact.")
                                                 if (unreadable.isNotEmpty()) append("\nSome workflows could not be inspected: " + unreadable.take(3).joinToString("; "))
                                             }
