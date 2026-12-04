@@ -1373,7 +1373,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             scope.launch {
                                 try {
                                     val api = GitHubApiFactory.create(TokenStore(context).getToken())
-                                    val dispatchedAt = Instant.now().toString()
+                                    val dispatchedAt = System.currentTimeMillis()
                                     val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                         WorkflowDispatchRequest(ref = branch,
                                             inputs = dispatchInputValues.filterValues { it.isNotBlank() }))
