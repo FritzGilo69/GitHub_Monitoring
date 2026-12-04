@@ -60,6 +60,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var languages by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var contributors by remember { mutableStateOf<List<ContributorInfo>>(emptyList()) }
     var rootFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
+    var androidProject by remember { mutableStateOf(false) }
     var explorerFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
     var explorerPath by remember { mutableStateOf("") }
     var explorerLoading by remember { mutableStateOf(false) }
@@ -142,7 +143,6 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
         }
     }
-    val androidProject = AndroidProjectDetection.isAndroidProject(rootFiles)
     val apkInstaller = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
         if (selected != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
@@ -280,6 +280,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             contributorPage = 1
             hasMoreContributors = contributors.size == 10
             rootFiles = loadSection("Repository files", rootFiles) { api.rootContents(parts[0], parts[1], branch) }
+            androidProject = loadSection("Android project detection", AndroidProjectDetection.isAndroidProject(rootFiles)) {
+                AndroidProjectDetection.detect(api, parts[0], parts[1], branch, rootFiles)
+            }
             explorerFiles = rootFiles
             explorerPath = ""
             explorerError = null
