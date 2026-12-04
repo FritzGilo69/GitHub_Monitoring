@@ -667,30 +667,17 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             val yaml = if (definition.encoding.equals("base64", true)) {
                                 Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
                             } else definition.content
-                            val workflowLines = yaml.lines()
-                            val dispatchIndex = workflowLines.indexOfFirst { it.trim() == "workflow_dispatch:" }
-                            val supportsDispatch = dispatchIndex >= 0 ||
-                                workflowLines.any { it.trimStart().startsWith("on: [") && it.contains("workflow_dispatch") }
-                            if (!supportsDispatch) {
+                            if (!WorkflowValidation.supportsManualDispatch(yaml)) {
                                 dispatchMessage = "This workflow does not declare workflow_dispatch, so GitHub cannot run it manually."
                                 return@launch
                             }
-                            val dispatchInputs = if (dispatchIndex >= 0) {
-                                workflowLines.drop(dispatchIndex + 1)
-                                    .takeWhile { it.isBlank() || it.startsWith("    ") || it.startsWith("\t") }
-                                    .joinToString("\n")
-                            } else ""
-                            if (dispatchInputs.contains("required: true")) {
+                            if (WorkflowValidation.hasRequiredDispatchInputs(yaml)) {
                                 dispatchMessage = "This workflow requires manual inputs. GitMon blocked dispatch because the quick action does not collect those inputs yet."
                                 return@launch
                             }
-                            if (androidProject) {
-                                val buildsApk = Regex("""(?i)(assemble(Debug|Release)|bundle(Debug|Release))""").containsMatchIn(yaml)
-                                val uploadsArtifact = yaml.contains("upload-artifact", ignoreCase = true)
-                                if (!buildsApk || !uploadsArtifact) {
-                                    dispatchMessage = "This workflow does not clearly build an Android APK and upload it as an Actions artifact. Choose a workflow with Gradle assemble/bundle and upload-artifact steps."
-                                    return@launch
-                                }
+                            if (androidProject && !WorkflowValidation.buildsAndroidApkArtifact(yaml)) {
+                                dispatchMessage = "This workflow does not clearly build an Android APK and upload it as an Actions artifact. Choose a workflow with Gradle assemble/bundle and upload-artifact steps."
+                                return@launch
                             }
                             val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                 WorkflowDispatchRequest(ref = branch))
