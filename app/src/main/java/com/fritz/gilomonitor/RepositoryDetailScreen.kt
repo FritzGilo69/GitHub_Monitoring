@@ -33,6 +33,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var branches by remember { mutableStateOf<List<BranchInfo>>(emptyList()) }
     var runs by remember { mutableStateOf<List<WorkflowRun>>(emptyList()) }
     var commits by remember { mutableStateOf<List<CommitInfo>>(emptyList()) }
+    var issues by remember { mutableStateOf<List<IssueInfo>>(emptyList()) }
+    var pullRequests by remember { mutableStateOf<List<PullRequestInfo>>(emptyList()) }
+    var releases by remember { mutableStateOf<List<ReleaseInfo>>(emptyList()) }
+    var checks by remember { mutableStateOf<List<CheckRunInfo>>(emptyList()) }
     var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
@@ -61,6 +65,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
             runs = api.runs(parts[0], parts[1], perPage = 20, branch = branch).workflow_runs
             commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10)
+            issues = runCatching { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }.getOrDefault(emptyList())
+            pullRequests = runCatching { api.pullRequests(parts[0], parts[1]) }.getOrDefault(emptyList())
+            releases = runCatching { api.releases(parts[0], parts[1]) }.getOrDefault(emptyList())
+            checks = commits.firstOrNull()?.let { runCatching { api.checkRuns(parts[0], parts[1], it.sha).check_runs }.getOrDefault(emptyList()) } ?: emptyList()
             expandedRun?.let { id ->
                 jobs = api.jobs(parts[0], parts[1], id).jobs
                 artifacts = api.artifacts(parts[0], parts[1], id).artifacts.filterNot { it.expired }
