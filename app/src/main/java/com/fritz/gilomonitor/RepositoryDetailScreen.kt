@@ -93,6 +93,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var androidBuildPicker by remember { mutableStateOf(false) }
     var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
     var explorerRequestId by remember { mutableIntStateOf(0) }
+    var previewTitle by remember { mutableStateOf<String?>(null) }
+    var previewContent by remember { mutableStateOf<String?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    var previewLoading by remember { mutableStateOf(false) }
     val installSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val selected = pendingApkUri
         pendingApkUri = null
@@ -181,6 +185,38 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 else -> t.message ?: "Unable to load repository data"
             }
         } finally { loading = false }
+    }
+
+    fun previewFile(file: GitHubContent) {
+        val extension = file.name.substringAfterLast('.', "").lowercase()
+        val textExtensions = setOf("kt", "kts", "java", "xml", "json", "yaml", "yml", "md", "txt",
+            "gradle", "properties", "toml", "sh", "bat", "ps1", "py", "js", "ts", "html", "css",
+            "c", "h", "cpp", "sql", "gitignore", "pro", "cfg", "ini")
+        if (extension !in textExtensions && file.name !in setOf("Dockerfile", "Makefile", ".gitignore", ".editorconfig")) {
+            file.html_url?.let { uri.openUri(it) }
+            return
+        }
+        previewTitle = file.path
+        previewContent = null
+        previewError = null
+        previewLoading = true
+        scope.launch {
+            try {
+                if (file.size > 256L * 1024L) throw IllegalStateException("File is larger than the 256 KB in-app preview limit. Open it on GitHub instead.")
+                val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                val response = api.fileContent(parts[0], parts[1], Uri.encode(file.path, "/"), branch)
+                if (!response.encoding.equals("base64", true) || response.content.isNullOrBlank()) {
+                    throw IllegalStateException("GitHub did not return previewable text for this file.")
+                }
+                val decoded = Base64.decode(response.content, Base64.DEFAULT).toString(Charsets.UTF_8)
+                previewContent = decoded.take(80000)
+                if (decoded.length > 80000) previewError = "Preview truncated at 80,000 characters."
+            } catch (failure: Throwable) {
+                previewError = failure.message ?: "Unable to preview file"
+            } finally {
+                previewLoading = false
+            }
+        }
     }
 
     suspend fun loadExplorer(path: String) {
@@ -640,7 +676,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             .forEach { file ->
                                 Row(Modifier.fillMaxWidth().clickable {
                                     if (file.type == "dir") scope.launch { loadExplorer(file.path) }
-                                    else file.html_url?.let { uri.openUri(it) }
+                                    else previewFile(file)
                                 }.padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(if (file.type == "dir") "📁" else "📄",
                                         style = MaterialTheme.typography.bodyMedium)
@@ -682,6 +718,24 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 
 
 
+    if (previewTitle != null) AlertDialog(
+        onDismissRequest = { previewTitle = null; previewContent = null; previewError = null },
+        title = { Text(previewTitle ?: "File preview", maxLines = 2) },
+        text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (previewLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                previewContent?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { previewTitle?.let { title ->
+                explorerFiles.firstOrNull { it.path == title }?.html_url?.let { uri.openUri(it) }
+            } }) { Text("Open on GitHub") }
+        },
+        dismissButton = { TextButton(onClick = { previewTitle = null; previewContent = null; previewError = null }) { Text("Close") } }
+    )
     if (androidBuildPicker) AlertDialog(
         onDismissRequest = { androidBuildPicker = false },
         title = { Text("Choose Android build workflow") },
