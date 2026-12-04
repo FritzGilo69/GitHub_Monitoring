@@ -791,7 +791,19 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                             } else {
                                                                 context.getSharedPreferences("gitmon_artifact_downloads", Context.MODE_PRIVATE)
                                                                     .edit().putString("apk:$repository:${artifact.id}", apk.absolutePath).apply()
-                                                                artifactMessages = artifactMessages + (artifact.id to "APK extracted and ready to install.")
+                                                                artifactMessages = artifactMessages + (artifact.id to "APK extracted. Opening Android's installer…")
+                                                                val apkUri = FileProvider.getUriForFile(context,
+                                                                    "\${context.packageName}.fileprovider", apk)
+                                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                                                    !context.packageManager.canRequestPackageInstalls()) {
+                                                                    pendingApkUri = apkUri
+                                                                    installSettingsLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                                        Uri.parse("package:\${context.packageName}")))
+                                                                } else {
+                                                                    context.startActivity(Intent(Intent.ACTION_INSTALL_PACKAGE)
+                                                                        .setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                                }
                                                             }
                                                         } catch (cancelled: CancellationException) {
             throw cancelled
