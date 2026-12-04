@@ -172,18 +172,18 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
             runs = api.runs(parts[0], parts[1], perPage = 20, branch = branch).workflow_runs
-            workflows = loadSection("Workflows", emptyList()) { api.workflows(parts[0], parts[1]).workflows }
+            workflows = loadSection("Workflows", workflows) { api.workflows(parts[0], parts[1]).workflows }
             commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10)
-            issues = loadSection("Issues", emptyList()) { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }
-            pullRequests = loadSection("Pull requests", emptyList()) { api.pullRequests(parts[0], parts[1]) }
-            releases = loadSection("Releases", emptyList()) { api.releases(parts[0], parts[1]) }
-            languages = loadSection("Languages", emptyMap()) { api.languages(parts[0], parts[1]) }
-            contributors = loadSection("Contributors", emptyList()) { api.contributors(parts[0], parts[1], perPage = 10) }
-            rootFiles = loadSection("Repository files", emptyList()) { api.rootContents(parts[0], parts[1], branch) }
+            issues = loadSection("Issues", issues) { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }
+            pullRequests = loadSection("Pull requests", pullRequests) { api.pullRequests(parts[0], parts[1]) }
+            releases = loadSection("Releases", releases) { api.releases(parts[0], parts[1]) }
+            languages = loadSection("Languages", languages) { api.languages(parts[0], parts[1]) }
+            contributors = loadSection("Contributors", contributors) { api.contributors(parts[0], parts[1], perPage = 10) }
+            rootFiles = loadSection("Repository files", rootFiles) { api.rootContents(parts[0], parts[1], branch) }
             explorerFiles = rootFiles
             explorerPath = ""
             explorerError = null
-            checks = commits.firstOrNull()?.let { sha -> loadSection("Commit checks", emptyList()) { api.checkRuns(parts[0], parts[1], sha.sha).check_runs } } ?: emptyList()
+            checks = commits.firstOrNull()?.let { sha -> loadSection("Commit checks", checks) { api.checkRuns(parts[0], parts[1], sha.sha).check_runs } } ?: emptyList()
             expandedRun?.let { id ->
                 jobs = api.jobs(parts[0], parts[1], id).jobs
                 artifacts = api.artifacts(parts[0], parts[1], id).artifacts.filterNot { it.expired }
