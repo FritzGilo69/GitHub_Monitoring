@@ -1224,8 +1224,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     scope.launch {
                         try {
                             val api = GitHubApiFactory.create(TokenStore(context).getToken())
+                            // GitHub only allows workflow_dispatch for workflow files present on the default branch.
+                            // The selected branch is still used below as the dispatch target.
+                            val validationRef = defaultBranch.ifBlank { "main" }
                             val definition = api.workflowFile(parts[0], parts[1],
-                                Uri.encode(workflow.path, "/"), branch)
+                                Uri.encode(workflow.path, "/"), validationRef)
                             val yaml = if (definition.encoding.equals("base64", true)) {
                                 Base64.decode(definition.content.replace("\\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
                             } else definition.content
