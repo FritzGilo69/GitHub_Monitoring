@@ -34,6 +34,30 @@ data class WorkflowJob(
 )
 data class WorkflowStep(val name: String?, val status: String?, val conclusion: String?, val number: Int?)
 data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
+data class GitHubUser(val login: String?)
+data class IssueInfo(
+    val number: Int, val title: String, val state: String, val html_url: String?,
+    val user: GitHubUser?, val comments: Int = 0, val created_at: String?, val updated_at: String?,
+    val pull_request: Map<String, Any?>? = null
+)
+data class PullRequestInfo(
+    val number: Int, val title: String, val state: String, val draft: Boolean = false,
+    val html_url: String?, val user: GitHubUser?, val head: PullRef?, val base: PullRef?,
+    val created_at: String?, val updated_at: String?
+)
+data class PullRef(val ref: String?)
+data class ReleaseInfo(
+    val id: Long, val tag_name: String, val name: String?, val draft: Boolean,
+    val prerelease: Boolean, val html_url: String?, val published_at: String?,
+    val assets: List<ReleaseAsset> = emptyList()
+)
+data class ReleaseAsset(val name: String, val size: Long, val download_count: Int, val browser_download_url: String?)
+data class CheckRunsResponse(val total_count: Int, val check_runs: List<CheckRunInfo> = emptyList())
+data class CheckRunInfo(
+    val id: Long, val name: String, val status: String, val conclusion: String?,
+    val html_url: String?, val started_at: String?, val completed_at: String?
+)
+
 data class WorkflowArtifact(
     val id: Long, val name: String, val size_in_bytes: Long, val expired: Boolean,
     val created_at: String?, val expires_at: String?, val archive_download_url: String?
@@ -56,6 +80,21 @@ interface GitHubApi {
     @GET("repos/{owner}/{repo}/actions/runs/{run_id}/jobs")
     suspend fun jobs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): JobsResponse
+
+    @GET("repos/{owner}/{repo}/issues")
+    suspend fun issues(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("state") state: String = "all", @Query("per_page") perPage: Int = 30,
+        @Query("page") page: Int = 1): List<IssueInfo>
+    @GET("repos/{owner}/{repo}/pulls")
+    suspend fun pullRequests(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("state") state: String = "all", @Query("per_page") perPage: Int = 30,
+        @Query("page") page: Int = 1): List<PullRequestInfo>
+    @GET("repos/{owner}/{repo}/releases")
+    suspend fun releases(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 20, @Query("page") page: Int = 1): List<ReleaseInfo>
+    @GET("repos/{owner}/{repo}/commits/{ref}/check-runs")
+    suspend fun checkRuns(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("ref") ref: String, @Query("per_page") perPage: Int = 100): CheckRunsResponse
     @GET("repos/{owner}/{repo}/actions/runs/{run_id}/artifacts")
     suspend fun artifacts(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long, @Query("per_page") perPage: Int = 100): ArtifactsResponse
