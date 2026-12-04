@@ -37,6 +37,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var pullRequests by remember { mutableStateOf<List<PullRequestInfo>>(emptyList()) }
     var releases by remember { mutableStateOf<List<ReleaseInfo>>(emptyList()) }
     var checks by remember { mutableStateOf<List<CheckRunInfo>>(emptyList()) }
+    var languages by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var contributors by remember { mutableStateOf<List<ContributorInfo>>(emptyList()) }
     var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
@@ -68,6 +70,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             issues = runCatching { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }.getOrDefault(emptyList())
             pullRequests = runCatching { api.pullRequests(parts[0], parts[1]) }.getOrDefault(emptyList())
             releases = runCatching { api.releases(parts[0], parts[1]) }.getOrDefault(emptyList())
+            languages = runCatching { api.languages(parts[0], parts[1]) }.getOrDefault(emptyMap())
+            contributors = runCatching { api.contributors(parts[0], parts[1], perPage = 10) }.getOrDefault(emptyList())
             checks = commits.firstOrNull()?.let { runCatching { api.checkRuns(parts[0], parts[1], it.sha).check_runs }.getOrDefault(emptyList()) } ?: emptyList()
             expandedRun?.let { id ->
                 jobs = api.jobs(parts[0], parts[1], id).jobs
@@ -240,6 +244,39 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Repository insights", style = MaterialTheme.typography.titleMedium)
+                        Text("Languages", style = MaterialTheme.typography.labelLarge)
+                        if (languages.isEmpty()) Text("Language data unavailable.")
+                        languages.entries.sortedByDescending { it.value }.take(6).forEach { entry ->
+                            val total = languages.values.sum().coerceAtLeast(1L)
+                            val percent = (entry.value * 100L / total).toInt()
+                            Column {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(entry.key, style = MaterialTheme.typography.bodySmall)
+                                    Text(percent.toString() + "%", style = MaterialTheme.typography.labelSmall)
+                                }
+                                LinearProgressIndicator(progress = { entry.value.toFloat() / total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                        Divider()
+                        Text("Top contributors", style = MaterialTheme.typography.labelLarge)
+                        if (contributors.isEmpty()) Text("Contributor data unavailable.")
+                        contributors.take(8).forEach { contributor ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { contributor.html_url?.let { uri.openUri(it) } }) {
+                                    Text(contributor.login)
+                                }
+                                Text(contributor.contributions.toString() + " contributions",
+                                    style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
