@@ -1169,13 +1169,15 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     WorkflowDispatchRequest(ref = branch))
                                 dispatchMessage = if (response.isSuccessful)
                                     "Workflow dispatch accepted. Refresh workflow history in a few seconds."
-                                else "GitHub rejected dispatch: HTTP " + response.code()
+                                else workflowDispatchError(response.code(), response.errorBody()?.string())
                                 if (response.isSuccessful) load()
                             }
                         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
-                            dispatchMessage = t.message ?: "Unable to prepare workflow dispatch"
+                            dispatchMessage = if (t is retrofit2.HttpException) {
+                                workflowDispatchError(t.code(), t.response()?.errorBody()?.string())
+                            } else t.message ?: "Unable to prepare workflow dispatch"
                         }
                     }
                 }) { Text("Continue") }
@@ -1253,12 +1255,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             inputs = dispatchInputValues.filterValues { it.isNotBlank() }))
                                     dispatchMessage = if (response.isSuccessful)
                                         "Workflow dispatch accepted. Refresh workflow history in a few seconds."
-                                    else "GitHub rejected dispatch: HTTP " + response.code()
+                                    else workflowDispatchError(response.code(), response.errorBody()?.string())
                                     if (response.isSuccessful) load()
                                 } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
-                                    dispatchMessage = t.message ?: "Unable to dispatch workflow"
+                                    dispatchMessage = if (t is retrofit2.HttpException) {
+                                        workflowDispatchError(t.code(), t.response()?.errorBody()?.string())
+                                    } else t.message ?: "Unable to dispatch workflow"
                                 } finally {
                                     dispatchWorkflow = null
                                 }
@@ -1542,5 +1546,23 @@ private fun WorkspaceMetric(label: String, value: Int, modifier: Modifier = Modi
             Text(label, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
+    }
+}
+
+ 
+private fun workflowDispatchError(code: Int, responseBody: String?): String {
+    val githubMessage = responseBody?.let { body ->
+        runCatching { org.json.JSONObject(body).optString("message") }.getOrNull()
+    }?.takeIf { it.isNotBlank() }
+
+    return when (code) {
+        401 -> "GitHub rejected the request (HTTP 401). The saved token is invalid, expired, or revoked. Reconnect with a valid token."
+        403 -> buildString {
+            append("GitHub denied the request (HTTP 403). ")
+            append(githubMessage ?: "The token or account does not have permission to perform this action.")
+            append("\n\nFor Build APK, check that this fine-grained token has Actions: Read and write and Contents: Read-only, and that it is authorized for this repository. Organization SSO or repository policies may also block access.")
+        }
+        404 -> "GitHub returned HTTP 404. Check that the repository and workflow still exist and that the token can access this repository."
+        else -> "GitHub rejected the request (HTTP $code). " + (githubMessage ?: "Please check the repository workflow and token permissions.")
     }
 }
