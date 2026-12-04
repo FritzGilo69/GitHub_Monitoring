@@ -67,6 +67,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var workflows by remember { mutableStateOf<List<WorkflowInfo>>(emptyList()) }
     var pendingDispatch by remember { mutableStateOf<WorkflowInfo?>(null) }
     var dispatchMessage by remember { mutableStateOf<String?>(null) }
+    var dispatchInputDialog by remember { mutableStateOf(false) }
+    var dispatchInputs by remember { mutableStateOf<List<WorkflowDispatchInput>>(emptyList()) }
+    var dispatchInputValues by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var dispatchWorkflow by remember { mutableStateOf<WorkflowInfo?>(null) }
     var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
     var artifactProgress by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
@@ -926,7 +930,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { pendingDispatch = null },
             title = { Text("Run " + workflow.name + "?") },
-            text = { Text("GitHub will dispatch this workflow using branch '" + branch + "'. Required workflow inputs are not supplied by this quick action.") },
+            text = { Text("GitHub will dispatch this workflow using branch '" + branch + "'. GitMon will inspect its declared inputs before running it.") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingDispatch = null
@@ -942,27 +946,104 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 dispatchMessage = "This workflow does not declare workflow_dispatch, so GitHub cannot run it manually."
                                 return@launch
                             }
-                            if (WorkflowValidation.hasRequiredDispatchInputs(yaml)) {
-                                dispatchMessage = "This workflow requires manual inputs. GitMon blocked dispatch because the quick action does not collect those inputs yet."
-                                return@launch
-                            }
                             if (androidProject && !WorkflowValidation.buildsAndroidApkArtifact(yaml)) {
-                                dispatchMessage = "This workflow does not clearly build an Android APK and upload it as an Actions artifact. Choose a workflow with Gradle assemble/bundle and upload-artifact steps."
+                                dispatchMessage = "This workflow does not clearly build an Android APK and upload it as an Actions artifact."
                                 return@launch
                             }
-                            val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
-                                WorkflowDispatchRequest(ref = branch))
-                            dispatchMessage = if (response.isSuccessful)
-                                "Workflow dispatch accepted. Refresh workflow history in a few seconds."
-                            else "GitHub rejected dispatch: HTTP " + response.code()
-                            if (response.isSuccessful) load()
+                            val inputs = WorkflowValidation.dispatchInputs(yaml)
+                            dispatchWorkflow = workflow
+                            dispatchInputs = inputs
+                            dispatchInputValues = inputs.associate { it.name to it.defaultValue }
+                            if (inputs.isNotEmpty()) {
+                                dispatchInputDialog = true
+                            } else {
+                                val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
+                                    WorkflowDispatchRequest(ref = branch))
+                                dispatchMessage = if (response.isSuccessful)
+                                    "Workflow dispatch accepted. Refresh workflow history in a few seconds."
+                                else "GitHub rejected dispatch: HTTP " + response.code()
+                                if (response.isSuccessful) load()
+                            }
                         } catch (t: Throwable) {
-                            dispatchMessage = t.message ?: "Unable to dispatch workflow"
+                            dispatchMessage = t.message ?: "Unable to prepare workflow dispatch"
+                        }
+                    }
+                }) { Text("Continue") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDispatch = null }) { Text("Cancel") } }
+        )
+    }
+    if (dispatchInputDialog) {
+        AlertDialog(
+            onDismissRequest = { dispatchInputDialog = false; dispatchWorkflow = null },
+            title = { Text("Workflow inputs") },
+            text = {
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Provide values for the selected workflow. Required fields must not be empty.",
+                        style = MaterialTheme.typography.bodySmall)
+                    dispatchInputs.forEach { input ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(input.name + if (input.required) " *" else "",
+                                style = MaterialTheme.typography.labelLarge)
+                            input.description.takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedTextField(
+                                value = dispatchInputValues[input.name].orEmpty(),
+                                onValueChange = { value ->
+                                    dispatchInputValues = dispatchInputValues + (input.name to value)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = input.type != "string" || input.options.isNotEmpty(),
+                                label = { Text(input.type) },
+                                supportingText = {
+                                    if (input.options.isNotEmpty()) Text("Options: " + input.options.joinToString(", "))
+                                    else if (input.type == "boolean") Text("Enter true or false")
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val missing = dispatchInputs.firstOrNull {
+                        it.required && dispatchInputValues[it.name].isNullOrBlank()
+                    }
+                    if (missing != null) {
+                        dispatchMessage = "Required workflow input is missing: " + missing.name
+                    } else {
+                        val workflow = dispatchWorkflow
+                        if (workflow == null) {
+                            dispatchMessage = "Workflow selection expired. Please choose it again."
+                            dispatchInputDialog = false
+                        } else {
+                            dispatchInputDialog = false
+                            scope.launch {
+                                try {
+                                    val api = GitHubApiFactory.create(TokenStore(context).getToken())
+                                    val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
+                                        WorkflowDispatchRequest(ref = branch,
+                                            inputs = dispatchInputValues.filterValues { it.isNotBlank() }))
+                                    dispatchMessage = if (response.isSuccessful)
+                                        "Workflow dispatch accepted. Refresh workflow history in a few seconds."
+                                    else "GitHub rejected dispatch: HTTP " + response.code()
+                                    if (response.isSuccessful) load()
+                                } catch (t: Throwable) {
+                                    dispatchMessage = t.message ?: "Unable to dispatch workflow"
+                                } finally {
+                                    dispatchWorkflow = null
+                                }
+                            }
                         }
                     }
                 }) { Text("Dispatch") }
             },
-            dismissButton = { TextButton(onClick = { pendingDispatch = null }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { dispatchInputDialog = false; dispatchWorkflow = null }) { Text("Cancel") }
+            }
         )
     }
     dispatchMessage?.let { message ->
