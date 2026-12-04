@@ -39,6 +39,7 @@ data class WorkflowJob(
 data class WorkflowStep(val name: String?, val status: String?, val conclusion: String?, val number: Int?)
 data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
 data class WorkflowInfo(val id: Long, val name: String, val path: String, val state: String, val html_url: String?)
+data class WorkflowFileResponse(val content: String, val encoding: String?)
 data class WorkflowsResponse(val total_count: Int, val workflows: List<WorkflowInfo> = emptyList())
 data class WorkflowDispatchRequest(val ref: String, val inputs: Map<String, String> = emptyMap())
 data class GitHubContent(
@@ -174,20 +175,29 @@ interface GitHubApi {
 }
 
 object GitHubApiFactory {
+    @Volatile private var cachedToken: String? = null
+    @Volatile private var cachedApi: GitHubApi? = null
+
+    @Synchronized
     fun create(token: String? = null): GitHubApi {
+        val normalizedToken = token?.takeIf { it.isNotBlank() }
+        if (cachedApi != null && cachedToken == normalizedToken) return cachedApi!!
         val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS).addInterceptor { chain ->
                 val request = chain.request().newBuilder()
                     .header("Accept", "application/vnd.github+json")
                     .header("X-GitHub-Api-Version", "2022-11-28")
                     .header("User-Agent", "GitMon-Android")
-                    .apply { token?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }
+                    .apply { normalizedToken?.let { header("Authorization", "Bearer $it") } }
                     .build()
                 chain.proceed(request)
             }.build()
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-        return Retrofit.Builder().baseUrl("https://api.github.com/").client(client)
+        val api = Retrofit.Builder().baseUrl("https://api.github.com/").client(client)
             .addConverterFactory(MoshiConverterFactory.create(moshi)).build().create(GitHubApi::class.java)
+        cachedToken = normalizedToken
+        cachedApi = api
+        return api
     }
 }
 
