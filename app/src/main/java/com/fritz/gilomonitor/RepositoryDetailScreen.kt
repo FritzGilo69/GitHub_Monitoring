@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.fritz.gilomonitor.github.*
 import com.fritz.gilomonitor.security.TokenStore
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +76,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var branchPicker by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var sectionWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingAction by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var logTitle by remember { mutableStateOf<String?>(null) }
     var logContent by remember { mutableStateOf<String?>(null) }
@@ -120,10 +122,24 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         }
     }
 
+    suspend fun <T> loadSection(label: String, fallback: T, request: suspend () -> T): T {
+        return try {
+            request()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            val detail = if (failure is retrofit2.HttpException) "HTTP ${failure.code()}" else
+                failure.message ?: "request failed"
+            sectionWarnings = sectionWarnings + "$label unavailable ($detail)"
+            fallback
+        }
+    }
+
     suspend fun load() {
         if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
         loading = true
         error = null
+        sectionWarnings = emptyList()
         try {
             val token = runCatching { TokenStore(context).getToken() }.getOrNull()
             val api = GitHubApiFactory.create(token)
@@ -140,18 +156,18 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
             runs = api.runs(parts[0], parts[1], perPage = 20, branch = branch).workflow_runs
-            workflows = runCatching { api.workflows(parts[0], parts[1]).workflows }.getOrDefault(emptyList())
+            workflows = loadSection("Workflows", emptyList()) { api.workflows(parts[0], parts[1]).workflows }
             commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10)
-            issues = runCatching { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }.getOrDefault(emptyList())
-            pullRequests = runCatching { api.pullRequests(parts[0], parts[1]) }.getOrDefault(emptyList())
-            releases = runCatching { api.releases(parts[0], parts[1]) }.getOrDefault(emptyList())
-            languages = runCatching { api.languages(parts[0], parts[1]) }.getOrDefault(emptyMap())
-            contributors = runCatching { api.contributors(parts[0], parts[1], perPage = 10) }.getOrDefault(emptyList())
-            rootFiles = runCatching { api.rootContents(parts[0], parts[1], branch) }.getOrDefault(emptyList())
+            issues = loadSection("Issues", emptyList()) { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }
+            pullRequests = loadSection("Pull requests", emptyList()) { api.pullRequests(parts[0], parts[1]) }
+            releases = loadSection("Releases", emptyList()) { api.releases(parts[0], parts[1]) }
+            languages = loadSection("Languages", emptyMap()) { api.languages(parts[0], parts[1]) }
+            contributors = loadSection("Contributors", emptyList()) { api.contributors(parts[0], parts[1], perPage = 10) }
+            rootFiles = loadSection("Repository files", emptyList()) { api.rootContents(parts[0], parts[1], branch) }
             explorerFiles = rootFiles
             explorerPath = ""
             explorerError = null
-            checks = commits.firstOrNull()?.let { runCatching { api.checkRuns(parts[0], parts[1], it.sha).check_runs }.getOrDefault(emptyList()) } ?: emptyList()
+            checks = commits.firstOrNull()?.let { sha -> loadSection("Commit checks", emptyList()) { api.checkRuns(parts[0], parts[1], sha.sha).check_runs } } ?: emptyList()
             expandedRun?.let { id ->
                 jobs = api.jobs(parts[0], parts[1], id).jobs
                 artifacts = api.artifacts(parts[0], parts[1], id).artifacts.filterNot { it.expired }
@@ -286,6 +302,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+            if (sectionWarnings.isNotEmpty()) item {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Some repository data could not be loaded", style = MaterialTheme.typography.titleSmall)
+                        sectionWarnings.forEach { warning -> Text("• $warning", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
 
             if (selectedTab == 1) {
             item {
