@@ -125,6 +125,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var contributorPage by remember { mutableIntStateOf(1) }
     var runPage by remember { mutableIntStateOf(1) }
     var loadingMore by remember { mutableStateOf<String?>(null) }
+    var paginationRequestId by remember { mutableIntStateOf(0) }
     var hasMoreBranches by remember { mutableStateOf(true) }
     var hasMoreIssues by remember { mutableStateOf(true) }
     var hasMorePullRequests by remember { mutableStateOf(true) }
@@ -189,12 +190,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     suspend fun loadNextPage(section: String) {
         if (loadingMore != null || parts.size != 2) return
         loadingMore = section
+        val requestId = ++paginationRequestId
         try {
             val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
             when (section) {
                 "branches" -> {
                     val page = branchPage + 1
                     val next = api.branches(parts[0], parts[1], perPage = 100, page = page)
+                    if (requestId != paginationRequestId) return
                     branches = (branches + next).distinctBy { it.name }
                     branchPage = page
                     hasMoreBranches = next.size == 100
@@ -202,6 +205,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 "issues" -> {
                     val page = issuePage + 1
                     val response = api.issues(parts[0], parts[1], perPage = 30, page = page)
+                    if (requestId != paginationRequestId) return
                     val next = response.filter { it.pull_request == null }
                     issues = (issues + next).distinctBy { it.number }
                     issuePage = page
@@ -210,6 +214,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 "pulls" -> {
                     val page = pullRequestPage + 1
                     val next = api.pullRequests(parts[0], parts[1], perPage = 30, page = page)
+                    if (requestId != paginationRequestId) return
                     pullRequests = (pullRequests + next).distinctBy { it.number }
                     pullRequestPage = page
                     hasMorePullRequests = next.size == 30
@@ -217,6 +222,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 "releases" -> {
                     val page = releasePage + 1
                     val next = api.releases(parts[0], parts[1], perPage = 20, page = page)
+                    if (requestId != paginationRequestId) return
                     releases = (releases + next).distinctBy { it.id }
                     releasePage = page
                     hasMoreReleases = next.size == 20
@@ -224,6 +230,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 "contributors" -> {
                     val page = contributorPage + 1
                     val next = api.contributors(parts[0], parts[1], perPage = 10, page = page)
+                    if (requestId != paginationRequestId) return
                     contributors = (contributors + next).distinctBy { it.login }
                     contributorPage = page
                     hasMoreContributors = next.size == 10
@@ -231,6 +238,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 "commits" -> {
                     val page = commitPage + 1
                     val next = api.commits(parts[0], parts[1], branch = branch, perPage = 10, page = page)
+                    if (requestId != paginationRequestId) return
                     commits = (commits + next).distinctBy { it.sha }
                     commitPage = page
                     hasMoreCommits = next.size == 10
@@ -238,6 +246,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 "runs" -> {
                     val page = runPage + 1
                     val next = api.runs(parts[0], parts[1], perPage = 20, page = page, branch = branch).workflow_runs
+                    if (requestId != paginationRequestId) return
                     runs = (runs + next).distinctBy { it.id }
                     runPage = page
                     hasMoreRuns = next.size == 20
@@ -248,7 +257,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         } catch (failure: Throwable) {
             Toast.makeText(context, failure.message ?: "Unable to load more $section", Toast.LENGTH_LONG).show()
         } finally {
-            loadingMore = null
+            if (requestId == paginationRequestId) loadingMore = null
         }
     }
 
@@ -257,6 +266,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         loading = true
         error = null
         sectionWarnings = emptyList()
+        paginationRequestId++
+        loadingMore = null
         explorerRequestId++
         runDetailsRequestId++
         runDetailsLoading = false
@@ -653,7 +664,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                                 }, style = MaterialTheme.typography.labelSmall)
                                         }
                                         val completedSteps = job.steps.count { it.conclusion != null }
-                                        Text("$completedSteps of ${job.steps.size} steps completed",
+                                        Text("$completedSteps of ${job.steps.size} steps finished",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         if (job.steps.isNotEmpty()) {
@@ -1110,7 +1121,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         title = { Text("Choose Android build workflow") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text("GitMon verifies workflow_dispatch and Android APK artifact steps before dispatching. Workflows requiring inputs are blocked until those inputs can be supplied.", style = MaterialTheme.typography.bodySmall)
+                Text("Choose a workflow that supports manual dispatch and builds an Android APK artifact. GitMon will prompt for required inputs before dispatching.", style = MaterialTheme.typography.bodySmall)
                 workflows.forEach { workflow ->
                     TextButton(onClick = { androidBuildPicker = false; pendingDispatchIsApk = true; pendingDispatch = workflow }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
