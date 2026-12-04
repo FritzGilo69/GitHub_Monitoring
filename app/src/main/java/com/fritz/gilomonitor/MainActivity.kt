@@ -202,6 +202,16 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                                         refreshVersion++
                                     }
                                 )
+                                Text("All branches", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = cache.getBoolean("monitor_all_branches:$name", false),
+                                    onCheckedChange = { enabled ->
+                                        cache.edit().putBoolean("monitor_all_branches:$name", enabled).apply()
+                                        SyncScheduler.refresh(context)
+                                        message = if (enabled) "Monitoring all discovered branches (up to 100)." else "Monitoring selected branch only."
+                                        refreshVersion++
+                                    }
+                                )
                                 TextButton(onClick = { RepositoryStore.remove(context, name); reload() }) { Text("Remove") }
                             }
                         }
