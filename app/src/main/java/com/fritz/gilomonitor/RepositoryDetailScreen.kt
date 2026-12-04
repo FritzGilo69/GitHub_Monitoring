@@ -89,6 +89,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var selectedPr by remember { mutableStateOf<PullRequestDetail?>(null) }
     var prLoading by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var explorerSubTab by remember { mutableIntStateOf(0) }
     var androidBuildPicker by remember { mutableStateOf(false) }
     var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
     var explorerRequestId by remember { mutableIntStateOf(0) }
@@ -276,6 +277,14 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 }
             }
             if (selectedTab == 2) item {
+                ScrollableTabRow(selectedTabIndex = explorerSubTab, edgePadding = 0.dp) {
+                    listOf("Explorer", "Insights", "Commits", "Compare").forEachIndexed { index, label ->
+                        Tab(selected = explorerSubTab == index, onClick = { explorerSubTab = index },
+                            text = { Text(label) })
+                    }
+                }
+            }
+            if (selectedTab == 2 && explorerSubTab == 3) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Branch comparison", style = MaterialTheme.typography.titleMedium)
@@ -564,7 +573,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
 
             }
-            if (selectedTab == 2) {
+            if (selectedTab == 2 && explorerSubTab == 1) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -598,7 +607,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 }
             }
 
-            item {
+            if (explorerSubTab == 0) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Repository explorer", style = MaterialTheme.typography.titleMedium)
@@ -655,9 +664,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     }
                 }
             }
-            item { Text("Recent commits", style = MaterialTheme.typography.titleLarge) }
-            if (!loading && commits.isEmpty()) item { Text("No commits found for this branch.") }
-            items(commits, key = { it.sha }) { commit ->
+            if (explorerSubTab == 2) item { Text("Recent commits", style = MaterialTheme.typography.titleLarge) }
+            if (explorerSubTab == 2 && !loading && commits.isEmpty()) item { Text("No commits found for this branch.") }
+            if (explorerSubTab == 2) items(commits, key = { it.sha }) { commit ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(commit.commit?.message?.lineSequence()?.firstOrNull() ?: "Commit",
