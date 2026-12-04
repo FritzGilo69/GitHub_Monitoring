@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import com.fritz.gilomonitor.github.GitHubApiFactory
+import com.fritz.gilomonitor.github.RepoResponse
 import com.fritz.gilomonitor.github.inspectGitHubToken
 import com.fritz.gilomonitor.data.RepositoryStore
 import com.fritz.gilomonitor.data.GitMonDatabase
@@ -89,6 +90,11 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     val cache = context.getSharedPreferences("gitmon_repositories", android.content.Context.MODE_PRIVATE)
     var repositories by remember { mutableStateOf(RepositoryStore.all(context)) }
     var adding by remember { mutableStateOf(false) }
+    var browseRepositories by remember { mutableStateOf(false) }
+    var browseLoading by remember { mutableStateOf(false) }
+    var browseError by remember { mutableStateOf<String?>(null) }
+    var accountRepositories by remember { mutableStateOf<List<RepoResponse>>(emptyList()) }
+    var repositorySearch by remember { mutableStateOf("") }
     var authOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var repositoryToRemove by remember { mutableStateOf<String?>(null) }
@@ -403,7 +409,53 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     if (adding) AlertDialog(
         onDismissRequest = { adding = false },
         title = { Text("Add repository") },
-        text = { OutlinedTextField(input, { input = it }, label = { Text("owner/repository or GitHub URL") }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("owner/repository or GitHub URL") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (connected) {
+                    OutlinedButton(
+                        onClick = {
+                            adding = false
+                            browseRepositories = true
+                            browseLoading = true
+                            browseError = null
+                            repositorySearch = ""
+                            scope.launch {
+                                try {
+                                    val savedToken = TokenStore(context).getToken()
+                                        ?: throw IllegalStateException("Connect GitHub with a token that has Metadata: read access first.")
+                                    accountRepositories = GitHubApiFactory.create(savedToken)
+                                        .userRepositories(perPage = 100, page = 1)
+                                    if (accountRepositories.isEmpty()) {
+                                        browseError = "No repositories are visible to this token. Check its repository access and Metadata: read permission."
+                                    }
+                                } catch (failure: Throwable) {
+                                    browseError = when (failure) {
+                                        is retrofit2.HttpException -> when (failure.code()) {
+                                            401 -> "GitHub rejected the saved token. Reconnect with a valid token."
+                                            403 -> "GitHub denied repository listing. Grant Metadata: read access and include the repositories you want to monitor."
+                                            else -> "GitHub repository listing failed (HTTP ${failure.code()})."
+                                        }
+                                        else -> failure.message ?: "Unable to list GitHub repositories."
+                                    }
+                                } finally {
+                                    browseLoading = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Browse my GitHub repositories") }
+                } else {
+                    Text("Connect a GitHub token to browse your repositories, or add a public repository by URL.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
         confirmButton = { TextButton(onClick = {
             val normalized = RepositoryStore.normalize(input)
             val added = normalized != null && RepositoryStore.add(context, input)
@@ -415,6 +467,62 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
             if (added) { reload(); SyncScheduler.refresh(context); adding = false; input = "" }
         }) { Text("Add") } },
         dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
+    )
+    if (browseRepositories) AlertDialog(
+        onDismissRequest = { if (!browseLoading) browseRepositories = false },
+        title = { Text("Your GitHub repositories") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = repositorySearch,
+                    onValueChange = { repositorySearch = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Filter repositories") }
+                )
+                if (browseLoading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Loading repositories from GitHub…", style = MaterialTheme.typography.bodySmall)
+                }
+                browseError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                val filteredRepositories = accountRepositories.filter {
+                    it.full_name.contains(repositorySearch, ignoreCase = true)
+                }
+                if (!browseLoading && filteredRepositories.isEmpty() && browseError == null) {
+                    Text("No matching repositories.", style = MaterialTheme.typography.bodySmall)
+                }
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filteredRepositories, key = { it.full_name }) { repository ->
+                        TextButton(
+                            onClick = {
+                                val added = RepositoryStore.add(context, repository.full_name)
+                                message = if (added) "Repository ${repository.full_name} added."
+                                    else "${repository.full_name} is already being monitored."
+                                if (added) {
+                                    reload()
+                                    SyncScheduler.refresh(context)
+                                }
+                                browseRepositories = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(repository.full_name)
+                                Text(
+                                    if (repository.`private`) "Private" else "Public",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { browseRepositories = false }) { Text("Close") } }
     )
     if (authOpen) AlertDialog(
         onDismissRequest = { if (!validatingAuth) { authOpen = false; token = "" } },
