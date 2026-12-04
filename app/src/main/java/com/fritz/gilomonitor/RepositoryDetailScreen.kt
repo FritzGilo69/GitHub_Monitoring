@@ -47,6 +47,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
+    var compareBranch by remember { mutableStateOf<String?>(null) }
+    var compareResult by remember { mutableStateOf<CompareResponse?>(null) }
+    var comparePicker by remember { mutableStateOf(false) }
     var branchPicker by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -114,6 +117,33 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         }
                         Text("${runs.size} recent workflow runs · ${commits.size} recent commits",
                             style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Branch comparison", style = MaterialTheme.typography.titleMedium)
+                        Text("Compare $branch with another branch to review commits and changed files.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(compareBranch?.let { "$branch → $it" } ?: "No comparison selected",
+                                style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { comparePicker = true }) { Text("Choose branch") }
+                        }
+                        compareResult?.let { result ->
+                            Text("${result.ahead_by} ahead · ${result.behind_by} behind · ${result.total_commits} commits",
+                                style = MaterialTheme.typography.labelMedium)
+                            Text("${result.files.size} changed files in comparison",
+                                style = MaterialTheme.typography.labelSmall)
+                            result.files.take(12).forEach { file ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(file.filename, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    Text("+${file.additions} / -${file.deletions}",
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -411,6 +441,31 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Go back") } }
         )
     }
+    if (comparePicker) AlertDialog(
+        onDismissRequest = { comparePicker = false },
+        title = { Text("Compare with branch") },
+        text = {
+            LazyColumn {
+                items(branches.filter { it.name != branch }, key = { it.name }) { candidate ->
+                    TextButton(onClick = {
+                        comparePicker = false
+                        compareBranch = candidate.name
+                        compareResult = null
+                        scope.launch {
+                            loading = true
+                            try {
+                                val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                                compareResult = api.compareBranches(parts[0], parts[1], branch, candidate.name)
+                            } catch (t: Throwable) {
+                                error = t.message ?: "Unable to compare branches"
+                            } finally { loading = false }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(candidate.name) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { comparePicker = false }) { Text("Close") } }
+    )
     if (branchPicker) AlertDialog(
         onDismissRequest = { branchPicker = false },
         title = { Text("Select branch") },
