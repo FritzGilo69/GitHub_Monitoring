@@ -41,11 +41,20 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
-          CERT="$( "$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 )"
-          test -n "$CERT"
-          echo "Verified APK certificate: $CERT"
-          echo "$CERT" > app/build/outputs/apk/debug/certificate-sha256.txt
+          CERT_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          printf '%s\n' "$CERT_OUTPUT"
+          APK_CERT="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':')"
+          KEY_CERT="$(keytool -list -v -keystore .github/debug-signing.keystore -storepass android -alias androiddebugkey | awk -F'SHA256: ' '/SHA256:/{print $2}' | tr -d ':')"
+          test -n "$APK_CERT"
+          test -n "$KEY_CERT"
+          if [[ "$APK_CERT" != "$KEY_CERT" ]]; then
+            echo "APK was not signed with the pinned CI keystore."
+            echo "Keystore certificate: $KEY_CERT"
+            echo "APK certificate:      $APK_CERT"
+            exit 1
+          fi
+          echo "APK certificate matches the pinned CI keystore: $APK_CERT"
+          echo "$APK_CERT" > app/build/outputs/apk/debug/certificate-sha256.txt
       - name: Unit tests
         run: gradle --no-daemon test
       - name: Android lint
