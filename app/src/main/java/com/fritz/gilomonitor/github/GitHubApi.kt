@@ -15,7 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import java.util.concurrent.TimeUnit
 
-data class RepoResponse(val full_name: String, val `private`: Boolean, val default_branch: String, val html_url: String?)
+data class RepoResponse(val full_name: String, val `private`: Boolean, val default_branch: String, val html_url: String?)\ndata class UserRepositoryInfo(val full_name: String, val `private`: Boolean)
 data class RunsResponse(val total_count: Int, val workflow_runs: List<WorkflowRun> = emptyList())
 data class WorkflowRun(
     val id: Long, val name: String?, val display_title: String?, val run_number: Int?,
