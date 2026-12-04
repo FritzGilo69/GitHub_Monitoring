@@ -18,6 +18,12 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,11 +53,19 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun GitMonTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFF70E1B5),
-        background = androidx.compose.ui.graphics.Color(0xFF10151D),
-        surface = androidx.compose.ui.graphics.Color(0xFF1A222D)
-    ), content = content)
+    val colors = darkColorScheme(
+        primary = androidx.compose.ui.graphics.Color(0xFF63D6B2),
+        onPrimary = androidx.compose.ui.graphics.Color(0xFF062B23),
+        secondary = androidx.compose.ui.graphics.Color(0xFF9DB7FF),
+        background = androidx.compose.ui.graphics.Color(0xFF0B1018),
+        surface = androidx.compose.ui.graphics.Color(0xFF121B27),
+        surfaceVariant = androidx.compose.ui.graphics.Color(0xFF1B2938),
+        onSurface = androidx.compose.ui.graphics.Color(0xFFE7EEF7),
+        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFA2B1C2),
+        error = androidx.compose.ui.graphics.Color(0xFFFF7B82),
+        outline = androidx.compose.ui.graphics.Color(0xFF344457)
+    )
+    MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,69 +105,147 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     }
     fun reload() { repositories = RepositoryStore.all(context); refreshVersion++ }
     Scaffold(
-        topBar = { TopAppBar(title = { Column {
-            Text("GitMon")
-            Text("Universal GitHub build monitor", style = MaterialTheme.typography.labelSmall)
-        } }, actions = {
-            IconButton(onClick = { historyOpen = true }) { Icon(Icons.Default.History, contentDescription = "Sync history") }
-            IconButton(onClick = { authOpen = true }) { Icon(Icons.Default.Key, contentDescription = "GitHub authentication") }
-            IconButton(onClick = { SyncScheduler.refresh(context); message = "Sync queued" }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Synchronize now")
-            }
-            IconButton(onClick = {
-                if (Build.VERSION.SDK_INT >= 33) {
-                    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                        message = "Build notifications are already enabled."
-                    } else notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else message = "Build notifications are enabled by Android system settings."
-            }) {
-                Icon(Icons.Default.Notifications, contentDescription = "Enable build notifications")
-            }
-        }) },
-        floatingActionButton = { FloatingActionButton(onClick = { adding = true }) {
-            Icon(Icons.Default.Add, contentDescription = "Add repository")
-        } }
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            @Suppress("UNUSED_VARIABLE")
-            val currentRefreshVersion = refreshVersion
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricCard("Repositories", repositories.size.toString(), Modifier.weight(1f))
-                MetricCard("Running", repositories.count { RepositoryStore.state(context, it) == "BUILDING" }.toString(), Modifier.weight(1f))
-                MetricCard("Failed", repositories.count { RepositoryStore.state(context, it) == "FAILED" }.toString(), Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(if (connected) "GitHub account connected" else "Public repositories available · Sign in for private repositories",
-                style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(20.dp))
-            Text("Repositories", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Search owner or repository") },
-                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("All", "Running", "Failed", "Passed").forEach { filter ->
-                    FilterChip(selected = statusFilter == filter, onClick = { statusFilter = filter }, label = { Text(filter) })
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            if (repositories.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Nothing monitored yet", style = MaterialTheme.typography.titleMedium)
-                    Text("Add any public GitHub repository to begin.")
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { adding = true }) { Text("Add repository") }
-                }
-            } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(repositories.filter { name ->
-                    val state = RepositoryStore.state(context, name)
-                    name.contains(searchQuery, ignoreCase = true) && when (statusFilter) {
-                        "Running" -> state == "BUILDING"
-                        "Failed" -> state == "FAILED"
-                        "Passed" -> state == "PASSED"
-                        else -> true
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
+                            Icon(Icons.Default.AccountTree, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(9.dp).size(21.dp))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("GitMon", style = MaterialTheme.typography.titleLarge)
+                            Text("DEVELOPER WORKSPACE", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                }, key = { it }) { name ->
+                },
+                actions = {
+                    IconButton(onClick = { historyOpen = true }) { Icon(Icons.Default.History, contentDescription = "Sync history") }
+                    IconButton(onClick = { authOpen = true }) { Icon(Icons.Default.Key, contentDescription = "GitHub authentication") }
+                    IconButton(onClick = { SyncScheduler.refresh(context); message = "Sync queued" }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Synchronize now")
+                    }
+                    IconButton(onClick = {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                                message = "Build notifications are already enabled."
+                            } else notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else message = "Build notifications are enabled by Android system settings."
+                    }) { Icon(Icons.Default.Notifications, contentDescription = "Notification settings") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Add repository") }, containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary)
+        }
+    ) { padding ->
+        val runningCount = repositories.count { RepositoryStore.state(context, it) == "BUILDING" }
+        val failedCount = repositories.count { RepositoryStore.state(context, it) == "FAILED" }
+        val passedCount = repositories.count { RepositoryStore.state(context, it) == "PASSED" }
+        val visibleRepositories = repositories.filter { name ->
+            val state = RepositoryStore.state(context, name)
+            name.contains(searchQuery, ignoreCase = true) && when (statusFilter) {
+                "Running" -> state == "BUILDING"
+                "Failed" -> state == "FAILED"
+                "Passed" -> state == "PASSED"
+                else -> true
+            }
+        }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 104.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Overview", style = MaterialTheme.typography.headlineMedium)
+                        Text("Your repositories, workflows and build health in one place.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(if (connected) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    tint = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (connected) "GitHub connected" else "Public repository access",
+                                        style = MaterialTheme.typography.titleSmall)
+                                    Text(if (connected) "Private and public repositories available" else "Connect an account to monitor private repositories",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { authOpen = true }) { Text(if (connected) "Manage" else "Connect") }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MetricCard("Tracked", repositories.size.toString(), Modifier.weight(1f), MaterialTheme.colorScheme.onSurface)
+                                MetricCard("Running", runningCount.toString(), Modifier.weight(1f), MaterialTheme.colorScheme.secondary)
+                                MetricCard("Failed", failedCount.toString(), Modifier.weight(1f), MaterialTheme.colorScheme.error)
+                                MetricCard("Passed", passedCount.toString(), Modifier.weight(1f), MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Column {
+                        Text("Repositories", style = MaterialTheme.typography.titleLarge)
+                        Text("${visibleRepositories.size} of ${repositories.size} repositories",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item {
+                    OutlinedTextField(
+                        value = searchQuery, onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        placeholder = { Text("Search repositories") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        shape = MaterialTheme.shapes.large,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("All", "Running", "Failed", "Passed").forEach { filter ->
+                            FilterChip(selected = statusFilter == filter, onClick = { statusFilter = filter },
+                                label = { Text(filter) }, shape = MaterialTheme.shapes.large)
+                        }
+                    }
+                }
+                if (repositories.isEmpty()) item {
+                    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                        Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.AccountTree, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(42.dp))
+                            Text("Start monitoring your code", style = MaterialTheme.typography.titleMedium)
+                            Text("Add a GitHub repository to see workflow activity, build results, commits and artifacts.",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick = { adding = true }) { Text("Add your first repository") }
+                        }
+                    }
+                }
+                else if (visibleRepositories.isEmpty()) item {
+                    Text("No repositories match this filter.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp))
+                }
+                else items(visibleRepositories, key = { it }) { name ->
                     val state = RepositoryStore.state(context, name)
                     val branch = cache.getString("branch:$name", "main") ?: "main"
                     val runName = cache.getString("run_name:$name", null)
@@ -165,65 +257,100 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                     val artifactCount = cache.getInt("artifact_count:$name", 0)
                     val artifactNames = cache.getString("artifact_names:$name", "").orEmpty()
                     val commitMessage = cache.getString("run_message:$name", null)
-                    Card(Modifier.fillMaxWidth().clickable { onRepositoryClick(name) }) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall)
-                                Text("Branch: $branch", style = MaterialTheme.typography.labelSmall)
-                                Text(state.replace('_', ' '), color = when (state) {
-                                    "FAILED" -> MaterialTheme.colorScheme.error
-                                    "PASSED" -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }, style = MaterialTheme.typography.bodyMedium)
-                                runName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                commitMessage?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall,
+                    val statusColor = when (state) {
+                        "FAILED", "OFFLINE", "SYNC_ERROR" -> MaterialTheme.colorScheme.error
+                        "PASSED" -> MaterialTheme.colorScheme.primary
+                        "BUILDING" -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable { onRepositoryClick(name) },
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                    ) {
+                        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    Icon(Icons.Default.AccountTree, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(9.dp).size(20.dp))
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(name, style = MaterialTheme.typography.titleMedium)
+                                    Text("Branch  ·  $branch", style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (jobCount > 0) {
-                                    Text("$jobCount jobs · $failedJobCount failed",
-                                        color = if (failedJobCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelSmall)
-                                    if (failedJobNames.isNotBlank()) Text(failedJobNames, style = MaterialTheme.typography.labelSmall)
-                                }
-                                if (artifactCount > 0) {
-                                    Text("$artifactCount downloadable artifact(s)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary)
-                                    if (artifactNames.isNotBlank()) Text(artifactNames,
-                                        style = MaterialTheme.typography.labelSmall)
-                                }
-                                sha?.let { Text(it.take(10), style = MaterialTheme.typography.labelSmall) }
-                                if (!url.isNullOrBlank()) TextButton(onClick = { uriHandler.openUri(url) }) {
-                                    Text("Open workflow on GitHub")
+                                Surface(shape = MaterialTheme.shapes.small, color = statusColor.copy(alpha = 0.13f)) {
+                                    Row(Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(when (state) {
+                                            "PASSED" -> Icons.Default.CheckCircle
+                                            "FAILED", "OFFLINE", "SYNC_ERROR" -> Icons.Default.ErrorOutline
+                                            else -> Icons.Default.AccountTree
+                                        }, contentDescription = null, tint = statusColor, modifier = Modifier.size(14.dp))
+                                        Text(state.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = statusColor)
+                                    }
                                 }
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Alerts", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = cache.getBoolean("notifications:$name", true),
-                                    onCheckedChange = { enabled ->
+                            if (!runName.isNullOrBlank() || !commitMessage.isNullOrBlank()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    runName?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                                    commitMessage?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1)
+                                    }
+                                }
+                            }
+                            if (jobCount > 0 || artifactCount > 0) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (jobCount > 0) Text("$jobCount jobs · $failedJobCount failed",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (failedJobCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (artifactCount > 0) Text("$artifactCount artifacts",
+                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            if (failedJobNames.isNotBlank()) Text(failedJobNames, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error, maxLines = 2)
+                            if (artifactNames.isNotBlank()) Text(artifactNames, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!sha.isNullOrBlank()) Text(sha.take(10), style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { onRepositoryClick(name) }) { Text("Open repository") }
+                                if (!url.isNullOrBlank()) TextButton(onClick = { uriHandler.openUri(url) }) { Text("Workflow") }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(checked = cache.getBoolean("notifications:$name", true), onCheckedChange = { enabled ->
                                         cache.edit().putBoolean("notifications:$name", enabled).apply()
                                         refreshVersion++
-                                    }
-                                )
-                                Text("All branches", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = cache.getBoolean("monitor_all_branches:$name", false),
-                                    onCheckedChange = { enabled ->
+                                    })
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Alerts", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(checked = cache.getBoolean("monitor_all_branches:$name", false), onCheckedChange = { enabled ->
                                         cache.edit().putBoolean("monitor_all_branches:$name", enabled).apply()
                                         SyncScheduler.refresh(context)
                                         message = if (enabled) "Monitoring all discovered branches (up to 100)." else "Monitoring selected branch only."
                                         refreshVersion++
-                                    }
-                                )
+                                    })
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("All branches", style = MaterialTheme.typography.labelMedium)
+                                }
                                 TextButton(onClick = { RepositoryStore.remove(context, name); reload() }) { Text("Remove") }
                             }
                         }
                     }
                 }
+                if (message != null) item {
+                    Text(message!!, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            message?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
         }
     }
     if (historyOpen) AlertDialog(
@@ -304,9 +431,12 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
 }
 
 @Composable
-private fun MetricCard(label: String, value: String, modifier: Modifier) {
-    Card(modifier) { Column(Modifier.padding(12.dp)) {
-        Text(value, style = MaterialTheme.typography.headlineMedium)
-        Text(label, style = MaterialTheme.typography.labelSmall)
-    } }
+private fun MetricCard(label: String, value: String, modifier: Modifier, valueColor: androidx.compose.ui.graphics.Color) {
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineSmall, color = valueColor)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1)
+        }
+    }
 }
