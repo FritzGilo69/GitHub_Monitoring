@@ -1,0 +1,39 @@
+# GitMon Implementation Status
+
+This is an engineering progress ledger, not a release-readiness claim.
+
+## Implemented in the current branch
+
+- Android Gradle project and application ID `com.fritz.gilomonitor`.
+- Compose dark-first dashboard and basic repository add/remove.
+- Arbitrary GitHub `owner/repository` or HTTPS repository URL input.
+- GitHub REST calls for repository metadata, branches, commits, Actions runs, jobs, and artifacts.
+- Workflow status normalization that does not classify neutral/skipped as failure.
+- Latest run summary persisted locally and displayed with a direct GitHub run link.
+- Manual refresh and unique periodic WorkManager scheduling (15-minute minimum, subject to Android deferral).
+- Native Quick Settings TileService declaration, status projection, and tap-to-refresh/open behavior.
+- Encrypted token storage via AndroidX Security Crypto and a token-entry dialog.
+- Vector launcher/Quick Settings assets.
+- Initial unit tests for workflow-state normalization.
+- GitHub Actions workflow for debug build, unit tests, lint, and APK artifact upload.
+
+## Not yet implemented
+
+- Room entities/DAO/database and migrations (currently repository/run cache uses SharedPreferences).
+- DataStore-backed settings and per-repository preferences.
+- OAuth Device Flow, token scopes/permission diagnostics, token validation/revocation checks.
+- Multi-branch selection and branch-specific monitor configurations.
+- Complete commit/check-run/commit-status comparison and pagination.
+- Workflow detail, job detail, step detail, log retrieval and bounded log inspection UI.
+- Artifact listing UI, authenticated artifact downloads, archive validation, APK inspection/install handoff.
+- Notification event detection, deduplication, channels, and per-repository controls.
+- ETag/conditional requests, robust rate-limit parsing, retry-after scheduling, and request cancellation.
+- Repository rename/transfer/deletion reconciliation and configurable retention.
+- Full accessibility, light/dynamic themes, tablet layouts, and diagnostics screens.
+- Instrumentation tests and real emulator Quick Settings editor verification.
+
+## Verification
+
+- GitHub source commits and repository tree were verified through GitHub.
+- GitHub Actions was triggered for the initial vertical-slice commits. At last inspection, the builds were still running; no successful build/test/lint result is claimed.
+- No Android emulator is attached to this execution environment. Tile registration, tile editor behavior, process recovery, and APK installation remain unverified on-device.

@@ -5,11 +5,15 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -19,11 +23,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - run: gradle assembleDebug
-      - run: gradle test
-      - run: gradle lint
-      - uses: actions/upload-artifact@v4
+      - name: Assemble debug APK
+        run: gradle --no-daemon assembleDebug
+      - name: Unit tests
+        run: gradle --no-daemon test
+      - name: Android lint
+        run: gradle --no-daemon lint
+      - name: Upload debug APK
         if: success()
+        uses: actions/upload-artifact@v4
         with:
           name: GitMon-debug
           path: app/build/outputs/apk/debug/*.apk
