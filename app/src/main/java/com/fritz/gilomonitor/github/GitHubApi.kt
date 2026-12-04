@@ -133,6 +133,9 @@ interface GitHubApi {
     @GET("repos/{owner}/{repo}/contents")
     suspend fun rootContents(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("ref") ref: String? = null): List<GitHubContent>
+    @GET("repos/{owner}/{repo}/contents/{path}")
+    suspend fun directoryContents(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "path", encoded = true) path: String, @Query("ref") ref: String? = null): List<GitHubContent>
     @GET("repos/{owner}/{repo}/languages")
     suspend fun languages(@Path("owner") owner: String, @Path("repo") repo: String): Map<String, Long>
     @GET("repos/{owner}/{repo}/contributors")
