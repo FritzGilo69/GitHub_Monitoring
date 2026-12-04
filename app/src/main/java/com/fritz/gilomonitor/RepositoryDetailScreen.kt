@@ -3,6 +3,7 @@ package com.fritz.gilomonitor
 import android.content.Context
 import android.content.ClipboardManager
 import android.content.ClipData
+import android.content.Intent
 import android.app.DownloadManager
 import android.net.Uri
 import android.os.Environment
@@ -19,6 +20,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -73,6 +76,17 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var issueSubmitting by remember { mutableStateOf(false) }
     var selectedPr by remember { mutableStateOf<PullRequestDetail?>(null) }
     var prLoading by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var androidBuildPicker by remember { mutableStateOf(false) }
+    val androidProject = rootFiles.any { it.name == "gradlew" } &&
+        rootFiles.any { it.name.startsWith("settings.gradle") || it.name.startsWith("build.gradle") } &&
+        rootFiles.any { it.name == "app" && it.type == "dir" }
+    val apkInstaller = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
+        if (selected != null) runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(selected, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { Toast.makeText(context, "Unable to open APK installer: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
 
     suspend fun load() {
         if (parts.size != 2) { error = "Invalid repository name"; loading = false; return }
@@ -117,7 +131,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
 
     LaunchedEffect(repository, branch) { load() }
 
-    Scaffold(topBar = {
+    Scaffold(bottomBar = {
+        ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 8.dp) {
+            listOf("Overview", "Actions", "Explorer", "Community").forEachIndexed { index, label ->
+                Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = { Text(label) })
+            }
+        }
+    }, topBar = {
         TopAppBar(
             title = { Column { Text(repository); Text("Repository explorer", style = MaterialTheme.typography.labelSmall) } },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
@@ -126,7 +146,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
+            if (selectedTab == 0) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Repository", style = MaterialTheme.typography.titleMedium)
@@ -153,7 +173,20 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     }
                 }
             }
-            item {
+            if (selectedTab == 0 && androidProject) item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Android project detected", style = MaterialTheme.typography.titleMedium)
+                        Text("Gradle wrapper, build configuration, and app module found. Build using this repository's GitHub Actions workflow.", style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { androidBuildPicker = true }, enabled = workflows.isNotEmpty()) { Text("Build APK") }
+                            OutlinedButton(onClick = { apkInstaller.launch(arrayOf("application/vnd.android.package-archive")) }) { Text("Install APK") }
+                        }
+                        Text("Install APK opens Android's file picker to select an APK already downloaded to this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (selectedTab == 0 || selectedTab == 1 || selectedTab == 2) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Selected branch", style = MaterialTheme.typography.labelMedium)
@@ -166,7 +199,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     }
                 }
             }
-            item {
+            if (selectedTab == 2) item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Branch comparison", style = MaterialTheme.typography.titleMedium)
@@ -196,6 +229,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
 
+            if (selectedTab == 1) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -332,6 +366,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 }
             }
 
+            }
+            if (selectedTab == 3) {
             item { Text("GitHub tools", style = MaterialTheme.typography.titleLarge) }
             item {
                 Card(Modifier.fillMaxWidth()) {
@@ -405,6 +441,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 }
             }
 
+            }
+            if (selectedTab == 2) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -471,11 +509,30 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     }
                 }
             }
+            }
         }
     }
 
 
 
+    if (androidBuildPicker) AlertDialog(
+        onDismissRequest = { androidBuildPicker = false },
+        title = { Text("Choose Android build workflow") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Text("Select a workflow that builds this repository. It must support workflow_dispatch.", style = MaterialTheme.typography.bodySmall)
+                workflows.forEach { workflow ->
+                    TextButton(onClick = { androidBuildPicker = false; pendingDispatch = workflow }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(workflow.name)
+                            Text(workflow.path, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { androidBuildPicker = false }) { Text("Close") } }
+    )
     pendingDispatch?.let { workflow ->
         AlertDialog(
             onDismissRequest = { pendingDispatch = null },
