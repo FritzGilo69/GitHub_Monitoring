@@ -41,6 +41,9 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var languages by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var contributors by remember { mutableStateOf<List<ContributorInfo>>(emptyList()) }
     var rootFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
+    var workflows by remember { mutableStateOf<List<WorkflowInfo>>(emptyList()) }
+    var pendingDispatch by remember { mutableStateOf<WorkflowInfo?>(null) }
+    var dispatchMessage by remember { mutableStateOf<String?>(null) }
     var jobs by remember { mutableStateOf<List<WorkflowJob>>(emptyList()) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
     var expandedRun by remember { mutableStateOf<Long?>(null) }
@@ -69,6 +72,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 prefs.edit().putString("branch:$repository", branch).apply()
             }
             runs = api.runs(parts[0], parts[1], perPage = 20, branch = branch).workflow_runs
+            workflows = runCatching { api.workflows(parts[0], parts[1]).workflows }.getOrDefault(emptyList())
             commits = api.commits(parts[0], parts[1], branch = branch, perPage = 10)
             issues = runCatching { api.issues(parts[0], parts[1]).filter { it.pull_request == null } }.getOrDefault(emptyList())
             pullRequests = runCatching { api.pullRequests(parts[0], parts[1]) }.getOrDefault(emptyList())
@@ -115,6 +119,26 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Run a workflow", style = MaterialTheme.typography.titleMedium)
+                        Text("Dispatch a workflow on branch " + branch, style = MaterialTheme.typography.bodySmall)
+                        if (workflows.isEmpty()) Text("No workflows available or token lacks Actions read permission.",
+                            style = MaterialTheme.typography.bodySmall)
+                        workflows.forEach { workflow ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(workflow.name, style = MaterialTheme.typography.bodyMedium)
+                                    Text(workflow.path + " · " + workflow.state, style = MaterialTheme.typography.labelSmall)
+                                }
+                                TextButton(onClick = { pendingDispatch = workflow }) { Text("Run") }
+                            }
+                        }
+                    }
+                }
+            }
             item { Text("Workflow history", style = MaterialTheme.typography.titleLarge) }
             if (!loading && runs.isEmpty()) item { Text("No workflow runs found for this branch.") }
             items(runs, key = { it.id }) { run ->
@@ -329,6 +353,37 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     }
 
 
+
+    pendingDispatch?.let { workflow ->
+        AlertDialog(
+            onDismissRequest = { pendingDispatch = null },
+            title = { Text("Run " + workflow.name + "?") },
+            text = { Text("GitHub will dispatch this workflow using branch '" + branch + "'. Required workflow inputs are not supplied by this quick action.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDispatch = null
+                    scope.launch {
+                        try {
+                            val api = GitHubApiFactory.create(TokenStore(context).getToken())
+                            val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
+                                WorkflowDispatchRequest(ref = branch))
+                            dispatchMessage = if (response.isSuccessful)
+                                "Workflow dispatch accepted. Refresh workflow history in a few seconds."
+                            else "GitHub rejected dispatch: HTTP " + response.code()
+                            if (response.isSuccessful) load()
+                        } catch (t: Throwable) {
+                            dispatchMessage = t.message ?: "Unable to dispatch workflow"
+                        }
+                    }
+                }) { Text("Dispatch") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDispatch = null }) { Text("Cancel") } }
+        )
+    }
+    dispatchMessage?.let { message ->
+        AlertDialog(onDismissRequest = { dispatchMessage = null }, title = { Text("Workflow dispatch") },
+            text = { Text(message) }, confirmButton = { TextButton(onClick = { dispatchMessage = null }) { Text("OK") } })
+    }
     pendingAction?.let { action ->
         AlertDialog(
             onDismissRequest = { pendingAction = null },
