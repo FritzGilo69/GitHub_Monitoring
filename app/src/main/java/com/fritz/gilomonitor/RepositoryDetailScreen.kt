@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.fritz.gilomonitor.github.*
 import com.fritz.gilomonitor.security.TokenStore
-import com.fritz.gilomonitor.sync.SyncScheduler
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
