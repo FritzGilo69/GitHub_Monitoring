@@ -60,6 +60,13 @@ data class PullRequestInfo(
     val created_at: String?, val updated_at: String?
 )
 data class PullRef(val ref: String?)
+data class PullRequestDetail(
+    val number: Int, val title: String, val body: String?, val state: String,
+    val draft: Boolean = false, val mergeable: Boolean? = null,
+    val mergeable_state: String?, val additions: Int = 0, val deletions: Int = 0,
+    val changed_files: Int = 0, val commits: Int = 0, val comments: Int = 0,
+    val review_comments: Int = 0, val html_url: String?
+)
 data class ReleaseInfo(
     val id: Long, val tag_name: String, val name: String?, val draft: Boolean,
     val prerelease: Boolean, val html_url: String?, val published_at: String?,
@@ -139,6 +146,10 @@ interface GitHubApi {
     suspend fun issues(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("state") state: String = "all", @Query("per_page") perPage: Int = 30,
         @Query("page") page: Int = 1): List<IssueInfo>
+    @GET("repos/{owner}/{repo}/pulls/{pull_number}")
+    suspend fun pullRequestDetail(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("pull_number") number: Int): PullRequestDetail
+
     @GET("repos/{owner}/{repo}/pulls")
     suspend fun pullRequests(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("state") state: String = "all", @Query("per_page") perPage: Int = 30,
