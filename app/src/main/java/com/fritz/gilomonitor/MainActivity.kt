@@ -189,7 +189,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         onDismissRequest = { authOpen = false; token = "" },
         title = { Text("GitHub access token") },
         text = { Column {
-            Text("Use a fine-grained personal access token with read-only access to repositories and Actions data. Public repositories do not require a token.")
+            Text("Use a fine-grained token with Metadata: read and Contents: read for repository data; Actions: read to monitor workflows and Actions: write to dispatch, cancel, or rerun workflows; Issues: write to create issues. Pull request and release browsing needs read access. Public read-only monitoring may work without a token.")
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(token, { token = it }, label = { Text("Personal access token") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true)
