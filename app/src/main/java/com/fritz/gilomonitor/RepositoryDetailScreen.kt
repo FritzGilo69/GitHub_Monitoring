@@ -145,7 +145,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                     appendLine("Open issues: ${issues.size}")
                                     appendLine("Open pull requests: ${pullRequests.size}")
                                     runs.firstOrNull()?.let { appendLine("Latest workflow: ${it.name ?: it.display_title ?: "Workflow"} — ${it.conclusion ?: it.status ?: "unknown"}") }
-                                    commits.firstOrNull()?.let { appendLine("Latest commit: ${it.sha.take(7)} — ${it.commit.message.lineSequence().firstOrNull().orEmpty()}") }
+                                    commits.firstOrNull()?.let { appendLine("Latest commit: ${it.sha.take(7)} — ${it.commit?.message?.lineSequence()?.firstOrNull().orEmpty()}") }
                                 }.trim()
                                 copyValue("Repository details", compact)
                             }) { Text("Copy details") }
