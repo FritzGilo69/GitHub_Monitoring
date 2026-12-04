@@ -1,6 +1,7 @@
 package com.fritz.gilomonitor.github
 
 import retrofit2.HttpException
+import kotlinx.coroutines.CancellationException
 
 data class GitHubAuthDiagnostics(
     val valid: Boolean,
@@ -50,6 +51,8 @@ suspend fun inspectGitHubToken(api: GitHubApi): GitHubAuthDiagnostics {
                 }
             )
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (e: HttpException) {
         GitHubAuthDiagnostics(false, null, emptyList(), emptyList(), null,
             "GitHub token validation failed (HTTP ${e.code()}).")
