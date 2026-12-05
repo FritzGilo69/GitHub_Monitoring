@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -71,10 +72,11 @@ private suspend fun awaitDispatchedWorkflowRun(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
+fun RepositoryDetailScreen(repository: String, onBack: () -> Unit, onSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
+    val compactLayout = LocalGitMonCompact.current
     val prefs = remember { context.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE) }
     val parts = remember(repository) { repository.split("/") }
     val repositoryUrl = "https://github.com/$repository"
@@ -460,7 +462,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         onClick = { selectedTab = index },
                         icon = { Icon(icon, contentDescription = null) },
                         label = { Text(label, maxLines = 1) },
-                        alwaysShowLabel = true
+                        alwaysShowLabel = !compactLayout
                     )
                 }
             }
@@ -477,6 +479,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
                 actions = {
                     IconButton(onClick = { scope.launch { load() } }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
@@ -484,8 +487,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compactLayout) 8.dp else 14.dp),
+            contentPadding = PaddingValues(
+                start = if (compactLayout) 12.dp else 18.dp,
+                end = if (compactLayout) 12.dp else 18.dp,
+                top = if (compactLayout) 8.dp else 12.dp,
+                bottom = 18.dp
+            )
         ) {
             if (selectedTab == 0) item {
                 Card(Modifier.fillMaxWidth()) {
