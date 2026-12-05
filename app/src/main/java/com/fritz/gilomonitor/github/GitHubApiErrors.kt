@@ -1,2 +1,58 @@
-1ëa¡Ñ1qêmŠ‰ËŠw¶´{›˜„®º+²Kl±©•§r«×œ…ªõÑÈZ¯]¢{Þ	©ç¢×(ž÷«µªàºg§¶‰]
-«Â+a½©nyú+EêeiÇ­¢Ü©y,¬µé‚…ªÂjyèµÊ'½êí½©nzÚ-Ê—’ÊË^˜(Z¬Jë¢´­®)àšë-mç±iËeÊ‰Þr«iË^®Z'Á…­…”½´¹™É¥Ñè¹¥±½µ½¹¥Ñ½È¹¥Ñ¡Õˆ()ÁÉ¥Ù…Ñ”‘…Ñ„±…ÍÌ¥Ñ!Õ‰ÉÉ½É•Ñ…¥±Ì (€€€Ù…°µ•ÍÍ…”èMÑÉ¥¹œü°(€€€Ù…°‘½Õµ•¹Ñ…Ñ¥½¹UÉ°èMÑÉ¥¹œü(¤()ÁÉ¥Ù…Ñ”™Õ¸Á…ÉÍ•¥Ñ!Õ‰ÉÉ½È¡É•ÍÁ½¹Í•	½‘äèMÑÉ¥¹œü¤è¥Ñ!Õ‰ÉÉ½É•Ñ…¥±Ìì(€€€¥˜€¡É•ÍÁ½¹Í•	½‘ä¹¥Í9Õ±±=É	±…¹¬ ¤¤É•ÑÕÉ¸¥Ñ!Õ‰ÉÉ½É•Ñ…¥±Ì¡¹Õ±°°¹Õ±°¤(€€€™Õ¸Ù…±Õ”¡­•äèMÑÉ¥¹œ¤èMÑÉ¥¹œü€ôI••à ‰qqpˆ‘­•åqqp‰qqÌ¨éqqÌ©qqpˆ  üéqqqp¹ñmyqqp‰qqqqt¤¨¥qqpˆˆ¤(€€€€€€€€¹™¥¹¡É•ÍÁ½¹Í•	½‘ä¤ü¹É½ÕÁY…±Õ•Ìü¹•Ñ=É9Õ±° Ä¤(€€€€€€€€ü¹É•Á±…” ‰qqqqpˆˆ°€‰qqpˆˆ¤(€€€€€€€€ü¹É•Á±…” ‰qqqqqqqpˆ°€‰qqqpˆ¤(€€€€€€€€ü¹Ñ…­•%˜ì¥Ð¹¥Í9½Ñ	±…¹¬ ¤ô(€€€É•ÑÕÉ¸¥Ñ!Õ‰ÉÉ½É•Ñ…¥±Ì (€€€€€€€µ•ÍÍ…”€ôÙ…±Õ” ‰µ•ÍÍ…”ˆ¤°(€€€€€€€‘½Õµ•¹Ñ…Ñ¥½¹UÉ°€ôÙ…±Õ” ‰‘½Õµ•¹Ñ…Ñ¥½¹}ÕÉ°ˆ¤(€€€€¤)ô((¼¨¨(€¨QÕÉ¹Ì¥Ñ!ÕˆÌ½™Ñ•¸Ñ•ÉÍ”Ý½É­™±½Ü•ÉÉ½ÉÌ¥¹Ñ¼„ÕÍ•™Õ°…Ñ¥½¸µÍÁ•¥™¥Œµ•ÍÍ…”¸(€¨¥Ñ!ÕˆÉ•ÑÕÉ¹Ì€ÐÀÌ™½È‰½Ñ µ¥ÍÍ¥¹œÑ½­•¸Á•Éµ¥ÍÍ¥½¹Ì…¹É•Á½Í¥Ñ½Éäµ±•Ù•°Ñ¥½¹Ì(€¨Á½±¥äÉ•ÍÑÉ¥Ñ¥½¹Ì°Í¼Ñ¡”É•ÍÁ½¹Í”µ•ÍÍ…”¥Ì­•ÁÐÝ¡•¸¥Ð¥Ì…Ù…¥±…‰±”¸(€¨¼)™Õ¸¥Ñ¡Õ‰]½É­™±½Ý!ÑÑÁÉÉ½È¡½Á•É…Ñ¥½¸èMÑÉ¥¹œ°½‘”è%¹Ð°É•ÍÁ½¹Í•	½‘äèMÑÉ¥¹œü¤èMÑÉ¥¹œì(€€€Ù…°‘•Ñ…¥±Ì€ôÁ…ÉÍ•¥Ñ!Õ‰ÉÉ½È¡É•ÍÁ½¹Í•	½‘ä¤(€€€Ù…°É•…Í½¸€ô‘•Ñ…¥±Ì¹µ•ÍÍ…”ü¹±•Ðì€ˆè€‘¥Ðˆô¹½ÉµÁÑä ¤(€€€É•ÑÕÉ¸Ý¡•¸€¡½‘”¤ì(€€€€€€€€ÐÀÄ€´ø€‰¥Ñ!ÕˆÉ•©•Ñ•€‘½Á•É…Ñ¥½¸€¡!QQ@€ÐÀÄ¤¸Q¡”Í…Ù•Ñ½­•¸¥Ì¥¹Ù…±¥°•áÁ¥É•°½ÈÉ•Ù½­•¸I•½¹¹•Ð¥Ñ!ÕˆÝ¥Ñ „Ù…±¥Ñ½­•¸¸ˆ(€€€€€€€€ÐÀÌ€´ø‰Õ¥±‘MÑÉ¥¹œì(€€€€€€€€€€€…ÁÁ•¹ ‰¥Ñ!Õˆ‘•¹¥•€‘½Á•É…Ñ¥½¸€¡!QQ@€ÐÀÌ¤ˆ¤(€€€€€€€€€€€…ÁÁ•¹¡É•…Í½¸¤(€€€€€€€€€€€…ÁÁ•¹ ˆ¹q¹q¸ˆ¤(€€€€€€€€€€€…ÁÁ•¹ ‰½È„™¥¹”µÉ…¥¹•AP°Í•±•ÐÑ¡¥ÌÉ•Á½Í¥Ñ½Éä…¹É…¹ÐÑ¥½¹ÌèI•……¹ÝÉ¥Ñ”¸€ˆ¤(€€€€€€€€€€€…ÁÁ•¹ ‰½È„±…ÍÍ¥ŒAP°É…¹ÐÑ¡”É•Á¼Í½Á”¸Ñ½­•¸Ñ¡…Ð½¹±äÉ•…‘ÌÑ¥½¹Ì…¹¹½ÐÍÑ…ÉÐ„Ý½É­™±½Ü¸ˆ¤(€€€€€€€€€€€¥˜€¡½Á•É…Ñ¥½¸¹½¹Ñ…¥¹Ì ‰Ý½É­™±½Ü™¥±”ˆ°¥¹½É•…Í”€ôÑÉÕ”¤¤ì(€€€€€€€€€€€€€€€…ÁÁ•¹ ˆUÁ‘…Ñ¥¹œ„Ý½É­™±½Ü™¥±”…±Í¼É•ÅÕ¥É•Ì]½É­™±½ÝÌèÝÉ¥Ñ”€¡…¹½¹Ñ•¹ÑÌèÝÉ¥Ñ”™½ÈÑ¡”É•Á½Í¥Ñ½Éä™¥±”A$¤¸ˆ¤(€€€€€€€€€€€ô(€€€€€€€€€€€…ÁÁ•¹ ‰q¹q¹%˜Ñ¡½Í”Á•Éµ¥ÍÍ¥½¹Ì…É”…±É•…‘äÁÉ•Í•¹Ð°¡•¬Ñ¡…ÐÑ¥½¹Ì¥Ì•¹…‰±•™½ÈÑ¡”É•Á½Í¥Ñ½Éä…¹Ñ¡…Ð½É…¹¥é…Ñ¥½¸MM<½ÈÉ•Á½Í¥Ñ½ÉäÁ½±¥¥•Ì…É”¹½Ð‰±½­¥¹œÑ¡”Ñ½­•¸¸ˆ¤(€€€€€€€€€€€‘•Ñ…¥±Ì¹‘½Õµ•¹Ñ…Ñ¥½¹UÉ°ü¹±•Ðì…ÁÁ•¹ ‰q¹q¹¥Ñ!Õˆ‘•Ñ…¥±Ìè€‘¥Ðˆ¤ô(€€€€€€€ô(€€€€€€€€ÐÀÐ€´ø€‰¥Ñ!ÕˆÉ•ÑÕÉ¹•!QQ@€ÐÀÐÝ¡¥±”€‘½Á•É…Ñ¥½¸¸Y•É¥™äÑ¡”É•Á½Í¥Ñ½Éä°Ý½É­™±½Ü°…¹Í•±•Ñ•‰É…¹ °…¹µ…­”ÍÕÉ”Ñ¡”Ñ½­•¸…¸…•ÍÌÑ¡¥ÌÉ•Á½Í¥Ñ½Éä¸ˆ(€€€€€€€•±Í”€´ø‰Õ¥±‘MÑÉ¥¹œì(€€€€€€€€€€€…ÁÁ•¹ ‰¥Ñ!ÕˆÉ•©•Ñ•€‘½Á•É…Ñ¥½¸€¡!QQ@€‘½‘”¤ˆ¤(€€€€€€€€€€€…ÁÁ•¹¡É•…Í½¸¤(€€€€€€€€€€€…ÁÁ•¹ ˆ¸ˆ¤(€€€€€€€€€€€‘•Ñ…¥±Ì¹‘½Õµ•¹Ñ…Ñ¥½¹UÉ°ü¹±•Ðì…ÁÁ•¹ ‰q¹q¹¥Ñ!Õˆ‘•Ñ…¥±Ìè€‘¥Ðˆ¤ô(€€€€€€€ô(€€€ô)ô()™Õ¸¥Ñ¡Õ‰]½É­™±½ÝQ½­•¹QåÁ”¡Ñ½­•¸èMÑÉ¥¹œü¤èMÑÉ¥¹œ€ôÝ¡•¸ì(€€€Ñ½­•¸¹½ÉµÁÑä ¤¹ÍÑ…ÉÑÍ]¥Ñ  ‰¥Ñ¡Õ‰}Á…Ñ|ˆ¤€´ø€‰™¥¹”µÉ…¥¹•APˆ(€€€Ñ½­•¸¹½ÉµÁÑä ¤¹ÍÑ…ÉÑÍ]¥Ñ  ‰¡Á|ˆ¤€´ø€‰±…ÍÍ¥ŒAPˆ(€€€Ñ½­•¸¹½ÉµÁÑä ¤¹ÍÑ…ÉÑÍ]¥Ñ  ‰¡½|ˆ¤€´ø€‰=ÕÑ Ñ½­•¸ˆ(€€€•±Í”€´ø€‰¥Ñ!ÕˆÑ½­•¸ˆ)ô
+package com.fritz.gilomonitor.github
+
+private data class GitHubErrorDetails(
+    val message: String?,
+    val documentationUrl: String?
+)
+
+private fun parseGitHubError(responseBody: String?): GitHubErrorDetails {
+    if (responseBody.isNullOrBlank()) return GitHubErrorDetails(null, null)
+    fun value(key: String): String? = Regex("\\\"$key\\\"\\s*:\\s*\\\"((?:\\\\.|[^\\\"\\\\])*)\\\"")
+        .find(responseBody)?.groupValues?.getOrNull(1)
+        ?.replace("\\\\\"", "\\\"")
+        ?.replace("\\\\\\\\", "\\\\")
+        ?.takeIf { it.isNotBlank() }
+    return GitHubErrorDetails(
+        message = value("message"),
+        documentationUrl = value("documentation_url")
+    )
+}
+
+/**
+ * Turns GitHub's often terse workflow errors into a useful action-specific message.
+ * GitHub returns 403 for both missing token permissions and repository-level Actions
+ * policy restrictions, so the response message is kept when it is available.
+ */
+fun githubWorkflowHttpError(operation: String, code: Int, responseBody: String?): String {
+    val details = parseGitHubError(responseBody)
+    val reason = details.message?.let { ": $it" }.orEmpty()
+    return when (code) {
+        401 -> "GitHub rejected $operation (HTTP 401). The saved token is invalid, expired, or revoked. Reconnect GitHub with a valid token."
+        403 -> buildString {
+            append("GitHub denied $operation (HTTP 403)")
+            append(reason)
+            append(".\n\n")
+            append("For a fine-grained PAT, select this repository and grant Actions: Read and write. ")
+            append("For a classic PAT, grant the repo scope. A token that only reads Actions cannot start a workflow.")
+            if (operation.contains("workflow file", ignoreCase = true)) {
+                append(" Updating a workflow file also requires Workflows: write (and Contents: write for the repository file API).")
+            }
+            append("\n\nIf those permissions are already present, check that Actions is enabled for the repository and that organization SSO or repository policies are not blocking the token.")
+            details.documentationUrl?.let { append("\n\nGitHub details: $it") }
+        }
+        404 -> "GitHub returned HTTP 404 while $operation. Verify the repository, workflow, and selected branch, and make sure the token can access this repository."
+        else -> buildString {
+            append("GitHub rejected $operation (HTTP $code)")
+            append(reason)
+            append(".")
+            details.documentationUrl?.let { append("\n\nGitHub details: $it") }
+        }
+    }
+}
+
+fun githubWorkflowTokenType(token: String?): String = when {
+    token.orEmpty().startsWith("github_pat_") -> "fine-grained PAT"
+    token.orEmpty().startsWith("ghp_") -> "classic PAT"
+    token.orEmpty().startsWith("gho_") -> "OAuth token"
+    else -> "GitHub token"
+}

@@ -1,2 +1,31 @@
-1ëa¡Ñ1qêmŠ‰ËŠw¶˜„®º+±7¬¶Kl±©•§r«×œ…ªõÑÈZ¯]¢{Ş	©ç¢×(÷«µªàºg§¶‰]
-«Â+a½©nyú+EêeiÇ­¢Ü©y,¬µé‚…ªÂjyèµÊ'½êí½©nzÚ-Ê—’ÊË^˜(Z¬Jë¢´­®)àšë-mç±iËeÊ‰Şr«iË^®Z'Á…­…”½´¹™É¥Ñè¹¥±½µ½¹¥Ñ½È¹¥Ñ¡Õˆ()¥µÁ½ÉĞ½Éœ¹©Õ¹¥Ğ¹ÍÍ•ÉĞ¹…ÍÍ•ÉÑQÉÕ”)¥µÁ½ÉĞ½Éœ¹©Õ¹¥Ğ¹Q•ÍĞ()±…ÍÌ¥Ñ!Õ‰Á¥ÉÉ½ÉÍQ•ÍĞì(€€€Q•ÍĞ™Õ¸‘¥ÍÁ…Ñ ĞÀÍ-••ÁÍ¥Ñ¡Õ‰I•…Í½¹¹‘1¥ÍÑÍI•ÅÕ¥É•‘•ÍÌ ¤ì(€€€€€€€Ù…°µ•ÍÍ…”€ô¥Ñ¡Õ‰]½É­™±½İ!ÑÑÁÉÉ½È (€€€€€€€€€€€½Á•É…Ñ¥½¸€ô€‰‘¥ÍÁ…Ñ¡¥¹œÑ¡”İ½É­™±½Üˆ°(€€€€€€€€€€€½‘”€ô€ĞÀÌ°(€€€€€€€€€€€É•ÍÁ½¹Í•	½‘ä€ô€ˆˆ‰ì‰µ•ÍÍ…”ˆè‰I•Í½ÕÉ”¹½Ğ…•ÍÍ¥‰±”‰äÁ•ÉÍ½¹…°…•ÍÌÑ½­•¸ˆ°‰‘½Õµ•¹Ñ…Ñ¥½¹}ÕÉ°ˆè‰¡ÑÑÁÌè¼½‘½Ì¹¥Ñ¡Õˆ¹½´½É•ÍĞ‰ôˆˆˆ(€€€€€€€€¤((€€€€€€€…ÍÍ•ÉÑQÉÕ”¡µ•ÍÍ…”¹½¹Ñ…¥¹Ì ‰I•Í½ÕÉ”¹½Ğ…•ÍÍ¥‰±”‰äÁ•ÉÍ½¹…°…•ÍÌÑ½­•¸ˆ¤¤(€€€€€€€…ÍÍ•ÉÑQÉÕ”¡µ•ÍÍ…”¹½¹Ñ…¥¹Ì ‰Ñ¥½¹ÌèI•……¹İÉ¥Ñ”ˆ¤¤(€€€€€€€…ÍÍ•ÉÑQÉÕ”¡µ•ÍÍ…”¹½¹Ñ…¥¹Ì ‰±…ÍÍ¥ŒAPˆ¤¤(€€€€€€€…ÍÍ•ÉÑQÉÕ”¡µ•ÍÍ…”¹½¹Ñ…¥¹Ì ‰¡ÑÑÁÌè¼½‘½Ì¹¥Ñ¡Õˆ¹½´½É•ÍĞˆ¤¤(€€€ô((€€€Q•ÍĞ™Õ¸İ½É­™±½İ¥±”ĞÀÍ‘‘Í]½É­™±½İ]É¥Ñ•A•Éµ¥ÍÍ¥½¸ ¤ì(€€€€€€€Ù…°µ•ÍÍ…”€ô¥Ñ¡Õ‰]½É­™±½İ!ÑÑÁÉÉ½È ‰İÉ¥Ñ¥¹œÑ¡”İ½É­™±½Ü™¥±”ˆ°€ĞÀÌ°¹Õ±°¤((€€€€€€€…ÍÍ•ÉÑQÉÕ”¡µ•ÍÍ…”¹½¹Ñ…¥¹Ì ‰]½É­™±½İÌèİÉ¥Ñ”ˆ¤¤(€€€€€€€…ÍÍ•ÉÑQÉÕ”¡µ•ÍÍ…”¹½¹Ñ…¥¹Ì ‰½¹Ñ•¹ÑÌèİÉ¥Ñ”ˆ¤¤(€€€ô((€€€Q•ÍĞ™Õ¸¥‘•¹Ñ¥™¥•Í½µµ½¹¥Ñ¡Õ‰Q½­•¹½Éµ…ÑÌ ¤ì(€€€€€€€…ÍÍ•ÉÑQÉÕ”¡¥Ñ¡Õ‰]½É­™±½İQ½­•¹QåÁ” ‰¥Ñ¡Õ‰}Á…Ñ}•á…µÁ±”ˆ¤¹½¹Ñ…¥¹Ì ‰™¥¹”µÉ…¥¹•ˆ¤¤(€€€€€€€…ÍÍ•ÉÑQÉÕ”¡¥Ñ¡Õ‰]½É­™±½İQ½­•¹QåÁ” ‰¡Á}•á…µÁ±”ˆ¤¹½¹Ñ…¥¹Ì ‰±…ÍÍ¥Œˆ¤¤(€€€ô)ô
+package com.fritz.gilomonitor.github
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GitHubApiErrorsTest {
+    @Test fun dispatch403KeepsGithubReasonAndListsRequiredAccess() {
+        val message = githubWorkflowHttpError(
+            operation = "dispatching the workflow",
+            code = 403,
+            responseBody = """{"message":"Resource not accessible by personal access token","documentation_url":"https://docs.github.com/rest"}"""
+        )
+
+        assertTrue(message.contains("Resource not accessible by personal access token"))
+        assertTrue(message.contains("Actions: Read and write"))
+        assertTrue(message.contains("classic PAT"))
+        assertTrue(message.contains("https://docs.github.com/rest"))
+    }
+
+    @Test fun workflowFile403AddsWorkflowWritePermission() {
+        val message = githubWorkflowHttpError("writing the workflow file", 403, null)
+
+        assertTrue(message.contains("Workflows: write"))
+        assertTrue(message.contains("Contents: write"))
+    }
+
+    @Test fun identifiesCommonGithubTokenFormats() {
+        assertTrue(githubWorkflowTokenType("github_pat_example").contains("fine-grained"))
+        assertTrue(githubWorkflowTokenType("ghp_example").contains("classic"))
+    }
+}
