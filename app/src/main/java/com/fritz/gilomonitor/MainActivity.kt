@@ -26,14 +26,18 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import com.fritz.gilomonitor.github.GitHubApiFactory
@@ -47,16 +51,47 @@ import com.fritz.gilomonitor.sync.SyncScheduler
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { GitMonTheme {
+        setContent {
             var selectedRepository by remember { mutableStateOf<String?>(null) }
-            if (selectedRepository == null) Dashboard(onRepositoryClick = { selectedRepository = it })
-            else RepositoryDetailScreen(repository = selectedRepository!!, onBack = { selectedRepository = null })
-        } }
+            var settingsOpen by remember { mutableStateOf(false) }
+            var themeMode by remember { mutableStateOf(GitMonUiPreferences.loadTheme(this@MainActivity)) }
+            var compactLayout by remember { mutableStateOf(GitMonUiPreferences.loadCompact(this@MainActivity)) }
+            GitMonTheme(themeMode = themeMode, compactLayout = compactLayout) {
+                when {
+                    settingsOpen -> SettingsScreen(
+                        themeMode = themeMode,
+                        compactLayout = compactLayout,
+                        onThemeModeChange = { mode ->
+                            themeMode = mode
+                            GitMonUiPreferences.saveTheme(this@MainActivity, mode)
+                        },
+                        onCompactLayoutChange = { enabled ->
+                            compactLayout = enabled
+                            GitMonUiPreferences.saveCompact(this@MainActivity, enabled)
+                        },
+                        onBack = { settingsOpen = false }
+                    )
+                    selectedRepository == null -> Dashboard(
+                        onRepositoryClick = { selectedRepository = it },
+                        onSettings = { settingsOpen = true }
+                    )
+                    else -> RepositoryDetailScreen(
+                        repository = selectedRepository!!,
+                        onBack = { selectedRepository = null },
+                        onSettings = { settingsOpen = true }
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun GitMonTheme(content: @Composable () -> Unit) {
+private fun GitMonTheme(
+    themeMode: GitMonThemeMode,
+    compactLayout: Boolean,
+    content: @Composable () -> Unit
+) {
     val darkColors = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF63D6B2),
         onPrimary = androidx.compose.ui.graphics.Color(0xFF062B23),
@@ -83,23 +118,56 @@ private fun GitMonTheme(content: @Composable () -> Unit) {
         error = androidx.compose.ui.graphics.Color(0xFFBA1A1A),
         outline = androidx.compose.ui.graphics.Color(0xFF737D78)
     )
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) darkColors else lightColors,
-        typography = Typography(),
-        shapes = Shapes(
-            extraSmall = RoundedCornerShape(8.dp),
-            small = RoundedCornerShape(12.dp),
-            medium = RoundedCornerShape(16.dp),
-            large = RoundedCornerShape(22.dp),
-            extraLarge = RoundedCornerShape(28.dp)
+    val darkTheme = when (themeMode) {
+        GitMonThemeMode.SYSTEM -> isSystemInDarkTheme()
+        GitMonThemeMode.LIGHT -> false
+        GitMonThemeMode.DARK -> true
+    }
+    val baseTypography = Typography()
+    val typography = baseTypography.copy(
+        headlineMedium = baseTypography.headlineMedium.copy(
+            fontSize = if (compactLayout) 23.sp else 28.sp,
+            lineHeight = if (compactLayout) 28.sp else 34.sp
         ),
-        content = content
+        headlineSmall = baseTypography.headlineSmall.copy(
+            fontSize = if (compactLayout) 20.sp else 24.sp,
+            lineHeight = if (compactLayout) 24.sp else 30.sp
+        ),
+        titleLarge = baseTypography.titleLarge.copy(fontSize = if (compactLayout) 19.sp else 22.sp),
+        titleMedium = baseTypography.titleMedium.copy(fontSize = if (compactLayout) 15.sp else 16.sp),
+        bodyLarge = baseTypography.bodyLarge.copy(fontSize = if (compactLayout) 14.sp else 16.sp),
+        bodyMedium = baseTypography.bodyMedium.copy(fontSize = if (compactLayout) 13.sp else 14.sp),
+        bodySmall = baseTypography.bodySmall.copy(fontSize = if (compactLayout) 11.sp else 12.sp),
+        labelLarge = baseTypography.labelLarge.copy(fontSize = if (compactLayout) 12.sp else 14.sp),
+        labelMedium = baseTypography.labelMedium.copy(fontSize = if (compactLayout) 11.sp else 12.sp),
+        labelSmall = baseTypography.labelSmall.copy(fontSize = if (compactLayout) 10.sp else 11.sp)
     )
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalGitMonCompact provides compactLayout,
+        LocalDensity provides androidx.compose.ui.unit.Density(
+            density = density.density,
+            fontScale = density.fontScale * if (compactLayout) 0.92f else 1f
+        )
+    ) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) darkColors else lightColors,
+            typography = typography,
+            shapes = Shapes(
+                extraSmall = RoundedCornerShape(6.dp),
+                small = RoundedCornerShape(if (compactLayout) 9.dp else 12.dp),
+                medium = RoundedCornerShape(if (compactLayout) 12.dp else 16.dp),
+                large = RoundedCornerShape(if (compactLayout) 16.dp else 22.dp),
+                extraLarge = RoundedCornerShape(if (compactLayout) 20.dp else 28.dp)
+            ),
+            content = content
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Dashboard(onRepositoryClick: (String) -> Unit) {
+private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -127,6 +195,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
     var refreshVersion by remember { mutableIntStateOf(0) }
+    val compactLayout = LocalGitMonCompact.current
     LaunchedEffect(message) {
         message?.let {
             snackbarHostState.showSnackbar(it)
@@ -179,6 +248,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                             } else notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else message = "Build notifications are enabled by Android system settings."
                     }) { Icon(Icons.Default.Notifications, contentDescription = "Notification settings") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
@@ -204,8 +274,9 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         Column(Modifier.fillMaxSize().padding(padding)) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 104.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentPadding = PaddingValues(start = if (compactLayout) 12.dp else 18.dp,
+                    end = if (compactLayout) 12.dp else 18.dp, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compactLayout) 8.dp else 14.dp)
             ) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
