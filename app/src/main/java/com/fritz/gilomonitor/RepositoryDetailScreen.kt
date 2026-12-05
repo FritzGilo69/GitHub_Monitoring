@@ -42,7 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import java.time.Instant
 
 private suspend fun awaitDispatchedWorkflowRun(
     api: GitHubApi,
@@ -50,15 +49,16 @@ private suspend fun awaitDispatchedWorkflowRun(
     repo: String,
     workflowId: Long,
     branch: String,
-    dispatchedAtMillis: Long
+    baselineRunIds: Set<Long>
 ): WorkflowRun? {
     var latest: WorkflowRun? = null
     repeat(90) {
         val matchingRun = api.runs(owner, repo, perPage = 100, page = 1, branch = branch)
             .workflow_runs.firstOrNull { run ->
-                run.workflow_id == workflowId &&
+                run.id !in baselineRunIds &&
+                    run.workflow_id == workflowId &&
                     run.event == "workflow_dispatch" &&
-                    (run.created_at?.let { timestamp -> runCatching { Instant.parse(timestamp).toEpochMilli() }.getOrNull() } ?: 0L) >= dispatchedAtMillis
+                    run.head_branch == branch
             }
         if (matchingRun != null) {
             latest = matchingRun
@@ -1274,13 +1274,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             if (inputs.isNotEmpty()) {
                                 dispatchInputDialog = true
                             } else {
-                                val dispatchedAt = System.currentTimeMillis()
+                                // Snapshot existing run IDs before dispatch. This is reliable even when
+                                // the device clock is skewed or GitHub's run creation timestamp is delayed.
+                                val baselineRunIds = api.runs(parts[0], parts[1], perPage = 100,
+                                    page = 1, branch = branch).workflow_runs.map { it.id }.toSet()
                                 val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                     WorkflowDispatchRequest(ref = branch))
                                 if (response.isSuccessful) {
                                     dispatchMessage = "Build queued on GitHub. Waiting for the APK build to finish…"
                                     val completedRun = awaitDispatchedWorkflowRun(api, parts[0], parts[1],
-                                        workflow.id, branch, dispatchedAt)
+                                        workflow.id, branch, baselineRunIds)
                                     if (completedRun != null) {
                                         expandedRun = completedRun.id
                                         load()
@@ -1373,14 +1376,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             scope.launch {
                                 try {
                                     val api = GitHubApiFactory.create(TokenStore(context).getToken())
-                                    val dispatchedAt = System.currentTimeMillis()
+                                    // Take the same pre-dispatch snapshot for workflows with input parameters.
+                                    val baselineRunIds = api.runs(parts[0], parts[1], perPage = 100,
+                                        page = 1, branch = branch).workflow_runs.map { it.id }.toSet()
                                     val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                         WorkflowDispatchRequest(ref = branch,
                                             inputs = dispatchInputValues.filterValues { it.isNotBlank() }))
                                     if (response.isSuccessful) {
                                         dispatchMessage = "Build queued on GitHub. Waiting for the APK build to finish…"
                                         val completedRun = awaitDispatchedWorkflowRun(api, parts[0], parts[1],
-                                            workflow.id, branch, dispatchedAt)
+                                            workflow.id, branch, baselineRunIds)
                                         if (completedRun != null) {
                                             expandedRun = completedRun.id
                                             load()

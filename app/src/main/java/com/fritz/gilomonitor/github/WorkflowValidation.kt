@@ -1,5 +1,8 @@
 package com.fritz.gilomonitor.github
 
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
+
 data class WorkflowDispatchInput(
     val name: String,
     val required: Boolean,
@@ -9,79 +12,85 @@ data class WorkflowDispatchInput(
     val options: List<String> = emptyList()
 )
 
+/**
+ * Parses GitHub Actions workflow YAML as YAML 1.2. GitHub's "on" key must remain
+ * a string (the default YAML 1.1 resolver incorrectly treats it as a boolean).
+ */
 object WorkflowValidation {
+    private fun parseWorkflow(yaml: String): Map<*, *>? = runCatching {
+        val settings = LoadSettings.builder()
+            .setLabel("GitHub Actions workflow")
+            .build()
+        Load(settings).loadFromString(yaml) as? Map<*, *>
+    }.getOrNull()
+
+    private fun Map<*, *>?.stringKey(key: String): Any? =
+        this?.entries?.firstOrNull { it.key?.toString() == key }?.value
+
     fun supportsManualDispatch(yaml: String): Boolean {
-        val lines = yaml.lines()
-        return lines.any { it.trim() == "workflow_dispatch:" } ||
-            lines.any { it.trimStart().startsWith("on: [") && it.contains("workflow_dispatch") }
+        val triggers = parseWorkflow(yaml).stringKey("on")
+        return when (triggers) {
+            is Map<*, *> -> triggers.keys.any { it?.toString() == "workflow_dispatch" }
+            is List<*> -> triggers.any { it?.toString() == "workflow_dispatch" }
+            is String -> triggers == "workflow_dispatch"
+            else -> false
+        }
     }
 
-    /** Reads workflow_dispatch input declarations without requiring a YAML dependency. */
+    /** Reads workflow_dispatch inputs from the parsed YAML structure. */
     fun dispatchInputs(yaml: String): List<WorkflowDispatchInput> {
-        val lines = yaml.lines()
-        val dispatchIndex = lines.indexOfFirst { it.trim() == "workflow_dispatch:" }
-        if (dispatchIndex < 0) return emptyList()
-        val dispatchIndent = lines[dispatchIndex].takeWhile { it == ' ' }.length
-        val dispatchEnd = (dispatchIndex + 1 until lines.size).firstOrNull { index ->
-            val line = lines[index]
-            line.isNotBlank() && !line.trimStart().startsWith("#") &&
-                line.takeWhile { it == ' ' }.length <= dispatchIndent
-        } ?: lines.size
-        val inputsIndex = (dispatchIndex + 1 until dispatchEnd).firstOrNull { index ->
-            val line = lines[index]
-            line.isNotBlank() && line.takeWhile { it == ' ' }.length > dispatchIndent &&
-                line.trim() == "inputs:"
-        } ?: return emptyList()
-        val inputsIndent = lines[inputsIndex].takeWhile { it == ' ' }.length
-        val result = mutableListOf<WorkflowDispatchInput>()
-        var currentName: String? = null
-        var required = false
-        var description = ""
-        var defaultValue = ""
-        var type = "string"
-        var options = mutableListOf<String>()
-        var readingOptions = false
-        fun flush() {
-            currentName?.let { result += WorkflowDispatchInput(it, required, description, defaultValue, type, options.toList()) }
-            currentName = null
-            required = false
-            description = ""
-            defaultValue = ""
-            type = "string"
-            options = mutableListOf()
-            readingOptions = false
+        val root = parseWorkflow(yaml) ?: return emptyList()
+        val triggers = root.stringKey("on") as? Map<*, *> ?: return emptyList()
+        val dispatch = triggers.stringKey("workflow_dispatch") as? Map<*, *> ?: return emptyList()
+        val inputs = dispatch.stringKey("inputs") as? Map<*, *> ?: return emptyList()
+        return inputs.entries.mapNotNull { (rawName, rawConfig) ->
+            val name = rawName?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val config = rawConfig as? Map<*, *> ?: emptyMap<Any?, Any?>()
+            val options = (config.stringKey("options") as? List<*>)
+                ?.mapNotNull { it?.toString() }
+                .orEmpty()
+            WorkflowDispatchInput(
+                name = name,
+                required = config.stringKey("required")?.toString()?.toBooleanStrictOrNull() ?: false,
+                description = config.stringKey("description")?.toString().orEmpty(),
+                defaultValue = config.stringKey("default")?.toString().orEmpty(),
+                type = config.stringKey("type")?.toString() ?: "string",
+                options = options
+            )
         }
-        for (index in inputsIndex + 1 until lines.size) {
-            val line = lines[index]
-            if (line.isBlank() || line.trimStart().startsWith("#")) continue
-            val indent = line.takeWhile { it == ' ' }.length
-            if (indent <= inputsIndent) break
-            val trimmed = line.trim()
-            if (indent == inputsIndent + 2 && trimmed.endsWith(":")) {
-                flush()
-                currentName = trimmed.removeSuffix(":").trim().trim('"', '\'')
-                continue
-            }
-            if (currentName == null) continue
-            when {
-                trimmed.startsWith("required:") -> required = trimmed.substringAfter(":").trim().equals("true", true)
-                trimmed.startsWith("description:") -> description = trimmed.substringAfter(":").trim().trim('"', '\'')
-                trimmed.startsWith("default:") -> defaultValue = trimmed.substringAfter(":").trim().trim('"', '\'')
-                trimmed.startsWith("type:") -> type = trimmed.substringAfter(":").trim().trim('"', '\'')
-                trimmed == "options:" -> readingOptions = true
-                readingOptions && trimmed.startsWith("-") -> options += trimmed.removePrefix("-").trim().trim('"', '\'')
-                else -> readingOptions = false
-            }
-        }
-        flush()
-        return result
     }
 
     fun hasRequiredDispatchInputs(yaml: String): Boolean = dispatchInputs(yaml).any { it.required }
 
+    /**
+     * A workflow is eligible only when one job both invokes an APK-producing
+     * build command and uploads an artifact whose path can contain APK files.
+     * AAB-only bundle tasks and upload steps without an APK path are rejected.
+     */
     fun buildsAndroidApkArtifact(yaml: String): Boolean {
-        val runsGradleApkTask = listOf("assembleDebug", "assembleRelease", "bundleDebug", "bundleRelease")
-            .any { yaml.contains(it, ignoreCase = true) }
-        return runsGradleApkTask && yaml.contains("upload-artifact", ignoreCase = true)
+        val jobs = parseWorkflow(yaml).stringKey("jobs") as? Map<*, *> ?: return false
+        return jobs.values.any { rawJob ->
+            val job = rawJob as? Map<*, *> ?: return@any false
+            val steps = job.stringKey("steps") as? List<*> ?: return@any false
+            val hasApkBuild = steps.any { rawStep ->
+                val step = rawStep as? Map<*, *> ?: return@any false
+                val command = step.stringKey("run")?.toString().orEmpty()
+                val runsGradle = Regex("""(?:^|\s)(?:\./)?(?:gradlew|gradle)(?:\.bat)?(?:\s|$)""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(command)
+                val runsFlutter = Regex("""(?:^|\s)flutter\s+build\s+apk(?:\s|$)""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(command)
+                (runsGradle && Regex("""\bassemble[A-Za-z0-9_]*\b""").containsMatchIn(command)) || runsFlutter
+            }
+            val uploadsApk = steps.any { rawStep ->
+                val step = rawStep as? Map<*, *> ?: return@any false
+                val action = step.stringKey("uses")?.toString().orEmpty()
+                if (!action.startsWith("actions/upload-artifact@", ignoreCase = true)) return@any false
+                val config = step.stringKey("with") as? Map<*, *> ?: return@any false
+                val path = config.stringKey("path")?.toString().orEmpty()
+                path.contains(".apk", ignoreCase = true) ||
+                    Regex("""(^|[/\\])apk([/\\*]|$)""", RegexOption.IGNORE_CASE).containsMatchIn(path)
+            }
+            hasApkBuild && uploadsApk
+        }
     }
 }

@@ -48,6 +48,7 @@ class WorkflowValidationTest {
         assertEquals("Build flavor", inputs[0].description)
         assertEquals("demo", inputs[0].defaultValue)
         assertEquals("boolean", inputs[1].type)
+        assertEquals("false", inputs[1].defaultValue)
         assertFalse(inputs[1].required)
     }
 
@@ -71,21 +72,6 @@ class WorkflowValidationTest {
     @Test fun noManualDispatchInputsForPushOnlyWorkflow() {
         assertFalse(WorkflowValidation.supportsManualDispatch("on:\n  push:\n    branches: [main]"))
         assertTrue(WorkflowValidation.dispatchInputs("on:\n  push:\n    branches: [main]").isEmpty())
-    }
-
-    @Test fun workflowDefinitionsMustBeReadFromDefaultBranchButDispatchCanTargetSelectedBranch() {
-        val yaml = """
-            name: Android
-            on:
-              workflow_dispatch:
-            jobs:
-              build:
-                steps:
-                  - run: ./gradlew assembleDebug
-                  - uses: actions/upload-artifact@v4
-        """.trimIndent()
-        assertTrue(WorkflowValidation.supportsManualDispatch(yaml))
-        assertTrue(WorkflowValidation.buildsAndroidApkArtifact(yaml))
     }
 
     @Test fun recognizesKeepAwakeRepositoryAndroidCiWorkflow() {
@@ -112,11 +98,66 @@ class WorkflowValidationTest {
         assertTrue(WorkflowValidation.buildsAndroidApkArtifact(yaml))
     }
 
-    @Test fun requiresGradleApkTaskAndUploadedArtifact() {
-        assertTrue(WorkflowValidation.buildsAndroidApkArtifact(
-            "run: ./gradlew assembleRelease\nuses: actions/upload-artifact@v4"))
-        assertFalse(WorkflowValidation.buildsAndroidApkArtifact(
-            "run: ./gradlew test\nuses: actions/upload-artifact@v4"))
-        assertFalse(WorkflowValidation.buildsAndroidApkArtifact("run: ./gradlew assembleDebug"))
+    @Test fun recognizesFlutterApkBuildAndArtifactUpload() {
+        val yaml = """
+            on:
+              workflow_dispatch:
+            jobs:
+              build:
+                steps:
+                  - run: flutter build apk --release
+                  - uses: actions/upload-artifact@v4
+                    with:
+                      path: build/app/outputs/flutter-apk/app-release.apk
+        """.trimIndent()
+        assertTrue(WorkflowValidation.buildsAndroidApkArtifact(yaml))
+    }
+
+    @Test fun rejectsBundleOnlyAndNonApkUploads() {
+        val bundleOnly = """
+            jobs:
+              build:
+                steps:
+                  - run: ./gradlew bundleRelease
+                  - uses: actions/upload-artifact@v4
+                    with:
+                      path: app/build/outputs/bundle/release/*.aab
+        """.trimIndent()
+        val noApkPath = """
+            jobs:
+              build:
+                steps:
+                  - run: ./gradlew assembleDebug
+                  - uses: actions/upload-artifact@v4
+                    with:
+                      path: app/build/outputs/mapping/
+        """.trimIndent()
+        assertFalse(WorkflowValidation.buildsAndroidApkArtifact(bundleOnly))
+        assertFalse(WorkflowValidation.buildsAndroidApkArtifact(noApkPath))
+    }
+
+    @Test fun buildAndUploadMustBeInSameJob() {
+        val yaml = """
+            jobs:
+              build:
+                steps:
+                  - run: ./gradlew assembleDebug
+              archive:
+                steps:
+                  - uses: actions/upload-artifact@v4
+                    with:
+                      path: app/build/outputs/apk/debug/*.apk
+        """.trimIndent()
+        assertFalse(WorkflowValidation.buildsAndroidApkArtifact(yaml))
+    }
+
+    @Test fun ignoresCommentsAndMalformedYaml() {
+        assertFalse(WorkflowValidation.supportsManualDispatch("""
+            # workflow_dispatch:
+            on:
+              push:
+        """.trimIndent()))
+        assertFalse(WorkflowValidation.supportsManualDispatch("on: [workflow_dispatch"))
+        assertTrue(WorkflowValidation.dispatchInputs("not: [valid").isEmpty())
     }
 }
