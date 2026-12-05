@@ -93,10 +93,17 @@ import com.fritz.gilomonitor.data.RepositoryStore
 import com.fritz.gilomonitor.github.ArtifactDownloader
 import com.fritz.gilomonitor.github.GitHubApiFactory
 import com.fritz.gilomonitor.github.LocalRepoCopy
+import com.fritz.gilomonitor.github.RepoAppIconFetcher
+import com.fritz.gilomonitor.github.UpdateRepositoryRequest
 import com.fritz.gilomonitor.github.UserRepositoryInfo
+import com.fritz.gilomonitor.github.githubWorkflowHttpError
 import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.sync.SyncScheduler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -256,7 +263,48 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
     var refreshVersion by remember { mutableIntStateOf(0) }
     var downloadingRepoName by remember { mutableStateOf<String?>(null) }
     var localCopyViewer by remember { mutableStateOf<Triple<String, String, LocalRepoCopy>?>(null) }
+    var visibilityTarget by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var visibilityBusy by remember { mutableStateOf(false) }
     val compactLayout = LocalGitMonCompact.current
+
+    LaunchedEffect(repositories, connected) {
+        val missing = repositories.filter { repoName ->
+            val path = cache.getString("repo_icon_path:$repoName", null)
+            path.isNullOrBlank() || !File(path).exists()
+        }
+        if (missing.isEmpty()) return@LaunchedEffect
+        try {
+            val savedToken = runCatching { TokenStore(context).getToken() }.getOrNull()
+            val api = GitHubApiFactory.create(savedToken)
+            for (repoName in missing) {
+                val repoParts = repoName.split("/")
+                if (repoParts.size != 2) continue
+                val repoBranch = cache.getString("branch:$repoName", null) ?: runCatching {
+                    api.repository(repoParts[0], repoParts[1]).also { info ->
+                        cache.edit()
+                            .putString("repo_visibility:$repoName", if (info.`private`) "Private" else "Public")
+                            .putString("branch:$repoName", info.default_branch.ifBlank { "main" })
+                            .apply()
+                    }.default_branch
+                }.getOrDefault("main")
+                val localPath = cache.getString("local_repo_path:$repoName", null)
+                val resolved = runCatching {
+                    RepoAppIconFetcher.ensureRepoIcon(
+                        context = context,
+                        api = api,
+                        owner = repoParts[0],
+                        repo = repoParts[1],
+                        branch = repoBranch,
+                        localDirPath = localPath
+                    )
+                }.getOrNull()
+                if (resolved != null) refreshVersion++
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+        }
+    }
 
     LaunchedEffect(message) {
         message?.let {
@@ -565,6 +613,8 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                     val notificationsEnabled = remember(name, itemRefreshVersion) { cache.getBoolean("notifications:$name", true) }
                     val monitorAllBranches = remember(name, itemRefreshVersion) { cache.getBoolean("monitor_all_branches:$name", false) }
                     val isAndroidRepo = remember(name, itemRefreshVersion) { cache.getBoolean("is_android:$name", false) }
+                    val repoIconPath = remember(name, itemRefreshVersion) { cache.getString("repo_icon_path:$name", null) }
+                    val repoVisibility = remember(name, itemRefreshVersion) { cache.getString("repo_visibility:$name", null) }
                     val localRepoPath = remember(name, itemRefreshVersion) { cache.getString("local_repo_path:$name", null) }
                     val localRepoFiles = remember(name, itemRefreshVersion) { cache.getInt("local_repo_files:$name", 0) }
                     val localRepoBranch = remember(name, itemRefreshVersion) { cache.getString("local_repo_branch:$name", branch) ?: branch }
@@ -591,7 +641,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                RepoIconBadge(isAndroid = isAndroidRepo, size = 38.dp)
+                                RepoIconBadge(isAndroid = isAndroidRepo, iconPath = repoIconPath, size = 38.dp)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         shortName,
@@ -600,8 +650,9 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val subLine = listOfNotNull(owner.takeIf { it.isNotBlank() }, repoVisibility, branch).joinToString(" · ")
                                     Text(
-                                        "$owner · $branch",
+                                        subLine,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -702,6 +753,16 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                                                 menuExpanded = false
                                                 message = if (next) "Checking all branches for $shortName"
                                                 else "Checking $branch only for $shortName"
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = {
+                                                val currentlyPrivate = repoVisibility == "Private"
+                                                Text(if (currentlyPrivate) "Make Repo Public" else "Make Repo Private")
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                visibilityTarget = name to (repoVisibility != "Private")
                                             }
                                         )
                                         DropdownMenuItem(
@@ -897,6 +958,9 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                         TextButton(
                             onClick = {
                                 val added = RepositoryStore.add(context, repository.full_name)
+                                cache.edit()
+                                    .putString("repo_visibility:${repository.full_name}", if (repository.`private`) "Private" else "Public")
+                                    .apply()
                                 message = if (added) "${repository.full_name} added."
                                 else "${repository.full_name} is already in your list."
                                 if (added) {
@@ -1017,10 +1081,86 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                     .remove("local_repo_branch:$repoName")
                     .remove("local_repo_zip_uri:$repoName")
                     .remove("local_repo_zip_loc:$repoName")
+                    .remove("local_edited_paths:$repoName")
                     .apply()
                 localCopyViewer = null
                 refreshVersion++
                 message = "Deleted local copy of $repoName"
+            },
+            onPushedToBranch = { pushedBranch ->
+                cache.edit().putString("branch:$repoName", pushedBranch).apply()
+                refreshVersion++
+                SyncScheduler.refresh(context)
+            },
+            onNeedToken = {
+                localCopyViewer = null
+                authOpen = true
+            }
+        )
+    }
+
+    visibilityTarget?.let { (repoName, nextPrivate) ->
+        AlertDialog(
+            onDismissRequest = { if (!visibilityBusy) visibilityTarget = null },
+            title = { Text(if (nextPrivate) "Make ${repoName.substringAfter('/', repoName)} private?" else "Make ${repoName.substringAfter('/', repoName)} public?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (nextPrivate) {
+                            "Only you and collaborators will be able to see $repoName on GitHub."
+                        } else {
+                            "Anyone on the internet will be able to view $repoName on GitHub."
+                        }
+                    )
+                    if (visibilityBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !visibilityBusy,
+                    onClick = {
+                        val repoParts = repoName.split("/")
+                        if (repoParts.size != 2) {
+                            visibilityTarget = null
+                            return@Button
+                        }
+                        visibilityBusy = true
+                        scope.launch {
+                            try {
+                                val savedToken = TokenStore(context).getToken()
+                                    ?: throw IllegalStateException("Please sign in to GitHub first.")
+                                val response = GitHubApiFactory.create(savedToken)
+                                    .updateRepository(repoParts[0], repoParts[1], UpdateRepositoryRequest(`private` = nextPrivate))
+                                val errBody = withContext(Dispatchers.IO) {
+                                    if (!response.isSuccessful) response.errorBody()?.string() else null
+                                }
+                                if (!response.isSuccessful) {
+                                    message = githubWorkflowHttpError("changing repository visibility", response.code(), errBody)
+                                    visibilityTarget = null
+                                    return@launch
+                                }
+                                val updated = response.body()
+                                val actualPrivate = updated?.`private` ?: nextPrivate
+                                cache.edit()
+                                    .putString("repo_visibility:$repoName", if (actualPrivate) "Private" else "Public")
+                                    .apply()
+                                refreshVersion++
+                                visibilityTarget = null
+                                message = if (actualPrivate) "$repoName is now Private." else "$repoName is now Public."
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Throwable) {
+                                visibilityTarget = null
+                                message = failure.message ?: "Unable to change repository visibility"
+                            } finally {
+                                visibilityBusy = false
+                            }
+                        }
+                    }
+                ) { Text(if (nextPrivate) "Make Private" else "Make Public") }
+            },
+            dismissButton = {
+                TextButton(enabled = !visibilityBusy, onClick = { visibilityTarget = null }) { Text("Cancel") }
             }
         )
     }

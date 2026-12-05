@@ -19,8 +19,19 @@ import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import java.util.concurrent.TimeUnit
 
-data class RepoResponse(val full_name: String, val `private`: Boolean, val default_branch: String, val html_url: String?)
-data class UserRepositoryInfo(val full_name: String, val `private`: Boolean)
+data class RepoResponse(
+    val full_name: String,
+    val `private`: Boolean,
+    val default_branch: String,
+    val html_url: String?,
+    val owner: GitHubUser? = null
+)
+data class UserRepositoryInfo(
+    val full_name: String,
+    val `private`: Boolean,
+    val owner: GitHubUser? = null
+)
+data class UpdateRepositoryRequest(val `private`: Boolean)
 data class RunsResponse(val total_count: Int, val workflow_runs: List<WorkflowRun> = emptyList())
 data class WorkflowRun(
     val id: Long, val name: String?, val display_title: String?, val run_number: Int?,
@@ -62,7 +73,7 @@ data class GitHubContent(
     val name: String, val path: String, val type: String, val size: Long = 0,
     val html_url: String?, val download_url: String?, val git_url: String?
 )
-data class GitHubUser(val login: String?)
+data class GitHubUser(val login: String?, val avatar_url: String? = null)
 data class CreateIssueRequest(val title: String, val body: String = "")
 data class CreatedIssueResponse(val number: Int, val title: String, val html_url: String?)
 data class ContributorInfo(val login: String, val contributions: Int, val avatar_url: String?, val html_url: String?)
@@ -123,9 +134,21 @@ interface GitHubApi {
     ): List<UserRepositoryInfo>
     @GET("repos/{owner}/{repo}")
     suspend fun repository(@Path("owner") owner: String, @Path("repo") repo: String): RepoResponse
+    @PATCH("repos/{owner}/{repo}")
+    suspend fun updateRepository(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Body request: UpdateRepositoryRequest
+    ): Response<RepoResponse>
     @GET("repos/{owner}/{repo}/branches")
     suspend fun branches(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("per_page") perPage: Int = 100, @Query("page") page: Int = 1): List<BranchInfo>
+    @GET("repos/{owner}/{repo}/branches/{branch}")
+    suspend fun branchDetail(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path(value = "branch", encoded = true) branch: String
+    ): BranchInfo
     @GET("repos/{owner}/{repo}/commits")
     suspend fun commits(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("sha") branch: String? = null, @Query("per_page") perPage: Int = 10,

@@ -15,7 +15,9 @@ import com.fritz.gilomonitor.data.SyncHistoryEntity
 import com.fritz.gilomonitor.R
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.fritz.gilomonitor.github.AndroidProjectDetection
 import com.fritz.gilomonitor.github.GitHubApiFactory
+import com.fritz.gilomonitor.github.RepoAppIconFetcher
 import com.fritz.gilomonitor.github.aggregateTileStatus
 import com.fritz.gilomonitor.github.aggregateBranchStatus
 import com.fritz.gilomonitor.github.normalizeState
@@ -114,10 +116,27 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     }.apply()
                 }
                 val aggregateState = aggregateBranchStatus(branchResults.map { it.second })
+                val isAndroid = runCatching {
+                    val root = api.rootContents(parts[0], parts[1], selectedBranch)
+                    AndroidProjectDetection.detect(api, parts[0], parts[1], selectedBranch, root)
+                }.getOrNull()
+                val localDirPath = prefs.getString("local_repo_path:$fullName", null)
+                runCatching {
+                    RepoAppIconFetcher.ensureRepoIcon(
+                        context = applicationContext,
+                        api = api,
+                        owner = parts[0],
+                        repo = parts[1],
+                        branch = selectedBranch,
+                        ownerAvatarUrl = repository.owner?.avatar_url,
+                        localDirPath = localDirPath
+                    )
+                }
                 prefs.edit().apply {
                     putString("state:$fullName", aggregateState); putString("branch:$fullName", selectedBranch)
                     putString("monitored_branches:$fullName", monitoredBranches.joinToString(","))
                     putString("repo_visibility:$fullName", if (repository.`private`) "Private" else "Public")
+                    if (isAndroid != null) putBoolean("is_android:$fullName", isAndroid)
                 }.apply()
                 states += aggregateState
                 recordSync(fullName, aggregateState, "Checked " + branchResults.size + " branch(es): " + branchResults.count { it.second == "FAILED" } + " failed, " + branchResults.count { it.second == "BUILDING" } + " running.")

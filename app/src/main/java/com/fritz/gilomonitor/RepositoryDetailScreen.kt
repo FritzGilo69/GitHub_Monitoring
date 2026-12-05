@@ -115,8 +115,10 @@ import com.fritz.gilomonitor.github.PullRequestFileInfo
 import com.fritz.gilomonitor.github.PullRequestInfo
 import com.fritz.gilomonitor.github.PullRequestReviewInfo
 import com.fritz.gilomonitor.github.ReleaseInfo
+import com.fritz.gilomonitor.github.RepoAppIconFetcher
 import com.fritz.gilomonitor.github.RepoVersionBumpOutcome
 import com.fritz.gilomonitor.github.RepositoryFileWriteRequest
+import com.fritz.gilomonitor.github.UpdateRepositoryRequest
 import com.fritz.gilomonitor.github.WorkflowArtifact
 import com.fritz.gilomonitor.github.WorkflowDispatchInput
 import com.fritz.gilomonitor.github.WorkflowDispatchRequest
@@ -221,7 +223,11 @@ fun RepositoryDetailScreen(
     var languages by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var contributors by remember { mutableStateOf<List<ContributorInfo>>(emptyList()) }
     var rootFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
-    var androidProject by remember { mutableStateOf(false) }
+    var androidProject by remember { mutableStateOf(prefs.getBoolean("is_android:$repository", false)) }
+    var repoIsPrivate by remember { mutableStateOf(prefs.getString("repo_visibility:$repository", null) == "Private") }
+    var repoIconPath by remember(repository) { mutableStateOf(prefs.getString("repo_icon_path:$repository", null)) }
+    var visibilityConfirmDialog by remember { mutableStateOf(false) }
+    var visibilityUpdating by remember { mutableStateOf(false) }
 
     var explorerFiles by remember { mutableStateOf<List<GitHubContent>>(emptyList()) }
     var explorerPath by remember { mutableStateOf("") }
@@ -278,6 +284,7 @@ fun RepositoryDetailScreen(
     var issueCommentText by remember { mutableStateOf("") }
     var issueComments by remember { mutableStateOf<List<IssueCommentInfo>>(emptyList()) }
     var issueManageLoading by remember { mutableStateOf(false) }
+    var issueActionError by remember { mutableStateOf<String?>(null) }
     var newIssueTitle by remember { mutableStateOf("") }
     var newIssueBody by remember { mutableStateOf("") }
     var issueSubmitting by remember { mutableStateOf(false) }
@@ -289,6 +296,7 @@ fun RepositoryDetailScreen(
     var prCommentText by remember { mutableStateOf("") }
     var prMergeMethod by remember { mutableStateOf("merge") }
     var prActionLoading by remember { mutableStateOf(false) }
+    var prActionError by remember { mutableStateOf<String?>(null) }
     var prLoading by remember { mutableStateOf(false) }
     var branchToDelete by remember { mutableStateOf<String?>(null) }
     var branchDeleteLoading by remember { mutableStateOf(false) }
@@ -609,6 +617,10 @@ fun RepositoryDetailScreen(
             val token = runCatching { TokenStore(context).getToken() }.getOrNull()
             val api = GitHubApiFactory.create(token)
             val repoInfo = api.repository(parts[0], parts[1])
+            repoIsPrivate = repoInfo.`private`
+            prefs.edit()
+                .putString("repo_visibility:$repository", if (repoInfo.`private`) "Private" else "Public")
+                .apply()
             defaultBranch = repoInfo.default_branch.ifBlank { "main" }
             val savedBranch = prefs.getString("branch:$repository", null)
             if (savedBranch == null && repoInfo.default_branch.isNotBlank()) {
@@ -622,11 +634,11 @@ fun RepositoryDetailScreen(
             branchPage = 1
             hasMoreBranches = loadedBranches.size == 100
             if (loadedBranches.isNotEmpty() && loadedBranches.none { it.name == branch }) {
-                val remoteRef = runCatching {
-                    api.branchRef(parts[0], parts[1], Uri.encode(branch, "/"))
+                val remoteBranch = runCatching {
+                    api.branchDetail(parts[0], parts[1], Uri.encode(branch, "/"))
                 }.getOrNull()
-                if (remoteRef != null) {
-                    branches = listOf(BranchInfo(branch, BranchCommit(remoteRef.`object`?.sha))) + loadedBranches
+                if (remoteBranch != null) {
+                    branches = listOf(remoteBranch) + loadedBranches
                 } else {
                     branch = loadedBranches.first().name
                     prefs.edit().putString("branch:$repository", branch).apply()
@@ -669,6 +681,19 @@ fun RepositoryDetailScreen(
                 AndroidProjectDetection.detect(api, parts[0], parts[1], branch, rootFiles)
             }
             prefs.edit().putBoolean("is_android:$repository", androidProject).apply()
+            runCatching {
+                val localPath = prefs.getString("local_repo_path:$repository", null)
+                val resolvedIcon = RepoAppIconFetcher.ensureRepoIcon(
+                    context = context,
+                    api = api,
+                    owner = parts[0],
+                    repo = parts[1],
+                    branch = branch,
+                    ownerAvatarUrl = repoInfo.owner?.avatar_url,
+                    localDirPath = localPath
+                )
+                if (resolvedIcon != null) repoIconPath = resolvedIcon
+            }
             explorerFiles = rootFiles
             explorerPath = ""
             explorerError = null
@@ -712,8 +737,16 @@ fun RepositoryDetailScreen(
                     val unreadable = mutableListOf<String>()
                     availableWorkflows.forEach { workflow ->
                         try {
-                            val workflowRef = defaultBranch.ifBlank { "main" }
-                            val definition = api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), workflowRef)
+                            val definition = try {
+                                api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), branch)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Throwable) {
+                                api.workflowFile(
+                                    parts[0], parts[1], Uri.encode(workflow.path, "/"),
+                                    defaultBranch.ifBlank { "main" }
+                                )
+                            }
                             val yaml = if (definition.encoding.equals("base64", true)) {
                                 Base64.decode(definition.content.replace("\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
                             } else definition.content
@@ -724,7 +757,7 @@ fun RepositoryDetailScreen(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Throwable) {
-                            unreadable += workflow.name + ": " + (failure.message ?: "not readable on $defaultBranch")
+                            unreadable += workflow.name + ": " + (failure.message ?: "not readable on $branch")
                         }
                     }
                     apkWorkflows = eligible
@@ -856,7 +889,7 @@ fun RepositoryDetailScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RepoIconBadge(isAndroid = androidProject, size = 32.dp)
+                        RepoIconBadge(isAndroid = androidProject, iconPath = repoIconPath, size = 34.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
                                 repoShortName,
@@ -866,7 +899,7 @@ fun RepositoryDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "$ownerName · branch: $branch",
+                                "$ownerName · ${if (repoIsPrivate) "Private" else "Public"} · $branch",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1024,6 +1057,28 @@ fun RepositoryDetailScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     OutlinedButton(onClick = { branchPicker = true }) { Text("Switch") }
                                     OutlinedButton(onClick = { createBranchDialog = true }) { Text("New Branch") }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    VisibilityBadge(isPrivate = repoIsPrivate)
+                                    Text(
+                                        if (repoIsPrivate) "Only you and invited collaborators can see this repository."
+                                        else "Anyone on GitHub can view this repository.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { visibilityConfirmDialog = true },
+                                    enabled = !visibilityUpdating
+                                ) {
+                                    Text(if (repoIsPrivate) "Make Public" else "Make Private")
                                 }
                             }
                         }
@@ -1491,8 +1546,9 @@ fun RepositoryDetailScreen(
                                                 val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
                                                 logContent = withContext(Dispatchers.IO) {
                                                     api.jobLogs(parts[0], parts[1], job.id).use { body ->
+                                                        val rawBytes = body.bytes()
                                                         val output = StringBuilder()
-                                                        ZipInputStream(body.byteStream()).use { zip ->
+                                                        ZipInputStream(rawBytes.inputStream()).use { zip ->
                                                             var entry = zip.nextEntry
                                                             val buffer = ByteArray(8192)
                                                             while (entry != null && output.length < 1_000_000) {
@@ -1508,7 +1564,8 @@ fun RepositoryDetailScreen(
                                                                 entry = zip.nextEntry
                                                             }
                                                         }
-                                                        val text = output.toString().ifBlank { "No log output was returned." }
+                                                        val text = if (output.isNotBlank()) output.toString()
+                                                        else rawBytes.toString(Charsets.UTF_8).take(1_000_000).ifBlank { "No log output was returned." }
                                                         if (output.length >= 1_000_000) "$text\n\n[Output truncated at 1 MB]" else text
                                                     }
                                                 }
@@ -1882,6 +1939,7 @@ fun RepositoryDetailScreen(
                                             issueEditTitle = issue.title
                                             issueEditBody = issue.body.orEmpty()
                                             issueCommentText = ""
+                                            issueActionError = null
                                             scope.launch {
                                                 issueManageLoading = true
                                                 try {
@@ -1896,7 +1954,7 @@ fun RepositoryDetailScreen(
                                                 } catch (failure: Throwable) {
                                                     if (requestId == issueDetailsRequestId) {
                                                         issueComments = emptyList()
-                                                        error = failure.message ?: "Unable to load issue comments"
+                                                        issueActionError = failure.message ?: "Unable to load issue comments"
                                                     }
                                                 } finally {
                                                     if (requestId == issueDetailsRequestId) issueManageLoading = false
@@ -1954,6 +2012,7 @@ fun RepositoryDetailScreen(
                                                             prFiles = files
                                                             prComments = comments
                                                             prCommentText = ""
+                                                            prActionError = null
                                                         }
                                                     } catch (cancelled: CancellationException) {
                                                         throw cancelled
@@ -2099,6 +2158,8 @@ fun RepositoryDetailScreen(
             owner = parts[0],
             repo = parts[1],
             branch = branch,
+            defaultBranch = defaultBranch,
+            branches = branches,
             filePath = activePath,
             initialContent = previewContent,
             fileSha = previewFileSha,
@@ -2112,10 +2173,19 @@ fun RepositoryDetailScreen(
                 previewFileSha = null
                 previewHtmlUrl = null
             },
-            onPushed = { newText, newSha ->
+            onPushed = { pushedBranch, newText, newSha ->
                 previewContent = newText
-                if (newSha != null) previewFileSha = newSha
-                scope.launch { loadExplorer(explorerPath) }
+                if (pushedBranch == branch && newSha != null) previewFileSha = newSha
+                if (branches.none { it.name == pushedBranch }) {
+                    branches = listOf(BranchInfo(pushedBranch, BranchCommit(null))) + branches
+                }
+                if (pushedBranch != branch) {
+                    previewTitle = null
+                    branch = pushedBranch
+                    prefs.edit().putString("branch:$repository", branch).apply()
+                } else {
+                    scope.launch { loadExplorer(explorerPath) }
+                }
             },
             onDeleted = {
                 previewTitle = null
@@ -2143,11 +2213,21 @@ fun RepositoryDetailScreen(
             owner = parts[0],
             repo = parts[1],
             branch = branch,
+            defaultBranch = defaultBranch,
+            branches = branches,
             currentFolder = explorerPath,
             onDismiss = { newFileDialog = false },
-            onCreated = {
+            onCreated = { targetBranch ->
                 newFileDialog = false
-                scope.launch { loadExplorer(explorerPath) }
+                if (branches.none { it.name == targetBranch }) {
+                    branches = listOf(BranchInfo(targetBranch, BranchCommit(null))) + branches
+                }
+                if (targetBranch != branch) {
+                    branch = targetBranch
+                    prefs.edit().putString("branch:$repository", branch).apply()
+                } else {
+                    scope.launch { loadExplorer(explorerPath) }
+                }
             },
             onNeedToken = {
                 newFileDialog = false
@@ -2163,12 +2243,22 @@ fun RepositoryDetailScreen(
                 owner = parts[0],
                 repo = parts[1],
                 branch = branch,
+                defaultBranch = defaultBranch,
+                branches = branches,
                 currentFolder = explorerPath,
                 pickedUri = picked,
                 onDismiss = { uploadUri = null },
-                onUploaded = {
+                onUploaded = { targetBranch ->
                     uploadUri = null
-                    scope.launch { loadExplorer(explorerPath) }
+                    if (branches.none { it.name == targetBranch }) {
+                        branches = listOf(BranchInfo(targetBranch, BranchCommit(null))) + branches
+                    }
+                    if (targetBranch != branch) {
+                        branch = targetBranch
+                        prefs.edit().putString("branch:$repository", branch).apply()
+                    } else {
+                        scope.launch { loadExplorer(explorerPath) }
+                    }
                 },
                 onNeedToken = {
                     uploadUri = null
@@ -2184,10 +2274,14 @@ fun RepositoryDetailScreen(
             owner = parts[0],
             repo = parts[1],
             sourceBranch = branch,
+            defaultBranch = defaultBranch,
             branches = branches,
             onDismiss = { createBranchDialog = false },
             onCreated = { createdBranch ->
                 createBranchDialog = false
+                if (branches.none { it.name == createdBranch }) {
+                    branches = listOf(BranchInfo(createdBranch, BranchCommit(null))) + branches
+                }
                 branch = createdBranch
                 prefs.edit().putString("branch:$repository", branch).apply()
                 compareBranch = null
@@ -2253,6 +2347,8 @@ fun RepositoryDetailScreen(
             context = context,
             repository = repository,
             branch = branch,
+            defaultBranch = defaultBranch,
+            branches = branches,
             localDirPath = copy.localDir.absolutePath,
             fileCount = copy.fileCount,
             zipLocation = copy.zipLocation,
@@ -2270,10 +2366,95 @@ fun RepositoryDetailScreen(
                     .remove("local_repo_branch:$repository")
                     .remove("local_repo_zip_uri:$repository")
                     .remove("local_repo_zip_loc:$repository")
+                    .remove("local_edited_paths:$repository")
                     .apply()
                 localRepoCopy = null
                 localRepoVersion++
                 Toast.makeText(context, "Deleted local copy", Toast.LENGTH_SHORT).show()
+            },
+            onPushedToBranch = { targetBranch ->
+                if (branches.none { it.name == targetBranch }) {
+                    branches = listOf(BranchInfo(targetBranch, BranchCommit(null))) + branches
+                }
+                if (targetBranch != branch) {
+                    branch = targetBranch
+                    prefs.edit().putString("branch:$repository", branch).apply()
+                } else {
+                    scope.launch { load() }
+                }
+            },
+            onNeedToken = {
+                localRepoCopy = null
+                inlineAuthOpen = true
+            }
+        )
+    }
+
+    if (visibilityConfirmDialog && parts.size == 2) {
+        val nextPrivate = !repoIsPrivate
+        AlertDialog(
+            onDismissRequest = { if (!visibilityUpdating) visibilityConfirmDialog = false },
+            title = { Text(if (nextPrivate) "Make repository private?" else "Make repository public?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (nextPrivate) {
+                            "Only you and invited collaborators will be able to access $repository. Public stars/forks on GitHub may also be affected."
+                        } else {
+                            "Anyone on the internet will be able to see all code and commits in $repository."
+                        }
+                    )
+                    if (visibilityUpdating) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !visibilityUpdating,
+                    onClick = {
+                        visibilityUpdating = true
+                        scope.launch {
+                            try {
+                                val token = TokenStore(context).getToken()
+                                    ?: throw IllegalStateException("Please sign in to GitHub first.")
+                                val response = GitHubApiFactory.create(token)
+                                    .updateRepository(parts[0], parts[1], UpdateRepositoryRequest(`private` = nextPrivate))
+                                val errBody = withContext(Dispatchers.IO) {
+                                    if (!response.isSuccessful) response.errorBody()?.string() else null
+                                }
+                                if (!response.isSuccessful) {
+                                    val code = response.code()
+                                    if (code == 401 || code == 403) dispatchNeedsTokenFix = true
+                                    dispatchMessage = githubWorkflowHttpError("changing repository visibility", code, errBody)
+                                    visibilityConfirmDialog = false
+                                    return@launch
+                                }
+                                val updated = response.body()
+                                repoIsPrivate = updated?.`private` ?: nextPrivate
+                                prefs.edit()
+                                    .putString("repo_visibility:$repository", if (repoIsPrivate) "Private" else "Public")
+                                    .apply()
+                                visibilityConfirmDialog = false
+                                Toast.makeText(
+                                    context,
+                                    if (repoIsPrivate) "Repository is now Private" else "Repository is now Public",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Throwable) {
+                                visibilityConfirmDialog = false
+                                dispatchMessage = failure.message ?: "Unable to update repository visibility"
+                            } finally {
+                                visibilityUpdating = false
+                            }
+                        }
+                    }
+                ) { Text(if (nextPrivate) "Make Private" else "Make Public") }
+            },
+            dismissButton = {
+                TextButton(enabled = !visibilityUpdating, onClick = { visibilityConfirmDialog = false }) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -2357,7 +2538,7 @@ fun RepositoryDetailScreen(
         title = { Text("Create Build Workflow?") },
         text = {
             Text(
-                "GitMon will add ${AndroidBuildWorkflowGenerator.PATH} to branch '$defaultBranch' so GitHub can compile debug APKs for you."
+                "GitMon will add ${AndroidBuildWorkflowGenerator.PATH} to branch '$branch' so GitHub can compile debug APKs for you."
             )
         },
         confirmButton = {
@@ -2368,7 +2549,7 @@ fun RepositoryDetailScreen(
                         val token = TokenStore(context).getToken()
                         if (token.isNullOrBlank()) throw IllegalStateException("Please sign in to GitHub first before creating a workflow.")
                         val api = GitHubApiFactory.create(token)
-                        val targetBranch = defaultBranch.ifBlank { "main" }
+                        val targetBranch = branch.ifBlank { defaultBranch.ifBlank { "main" } }
                         val workflowPath = AndroidBuildWorkflowGenerator.PATH
                         val existingSha = try {
                             api.workflowFile(parts[0], parts[1], Uri.encode(workflowPath, "/"), targetBranch).sha
@@ -2455,7 +2636,13 @@ fun RepositoryDetailScreen(
                         try {
                             val api = GitHubApiFactory.create(TokenStore(context).getToken())
                             val validationRef = defaultBranch.ifBlank { "main" }
-                            val definition = api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), validationRef)
+                            val definition = try {
+                                api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), branch)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Throwable) {
+                                api.workflowFile(parts[0], parts[1], Uri.encode(workflow.path, "/"), validationRef)
+                            }
                             val yaml = if (definition.encoding.equals("base64", true)) {
                                 Base64.decode(definition.content.replace("\n", ""), Base64.DEFAULT).toString(Charsets.UTF_8)
                             } else definition.content
@@ -2675,6 +2862,14 @@ fun RepositoryDetailScreen(
                     Text("State: ${pr.state} · ${if (pr.draft) "Draft" else "Ready"}")
                     Text("${pr.commits} commits · ${pr.changed_files} files · +${pr.additions} / -${pr.deletions}")
                     if (prActionLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    prActionError?.let { msg ->
+                        Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        if (msg.contains("401") || msg.contains("403") || msg.contains("token", ignoreCase = true)) {
+                            OutlinedButton(onClick = { selectedPr = null; inlineAuthOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Update GitHub Token")
+                            }
+                        }
+                    }
                     if (pr.state == "open" && !pr.draft) {
                         HorizontalDivider()
                         Text("Merge Pull Request", style = MaterialTheme.typography.titleSmall)
@@ -2693,6 +2888,7 @@ fun RepositoryDetailScreen(
                                 scope.launch {
                                     prActionLoading = true
                                     try {
+                                        prActionError = null
                                         val api = GitHubApiFactory.create(TokenStore(context).getToken())
                                         val resp = api.mergePullRequest(
                                             parts[0], parts[1], pr.number,
@@ -2705,13 +2901,13 @@ fun RepositoryDetailScreen(
                                                 if (it.number == pr.number) it.copy(state = "closed") else it
                                             }
                                         } else {
-                                            val err = resp.errorBody()?.string()
-                                            error = githubWorkflowHttpError("merging pull request", resp.code(), err)
+                                            val err = withContext(Dispatchers.IO) { resp.errorBody()?.string() }
+                                            prActionError = githubWorkflowHttpError("merging pull request", resp.code(), err)
                                         }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (t: Throwable) {
-                                        error = t.message ?: "Unable to merge pull request"
+                                        prActionError = t.message ?: "Unable to merge pull request"
                                     } finally {
                                         prActionLoading = false
                                     }
@@ -2749,6 +2945,7 @@ fun RepositoryDetailScreen(
                         onClick = {
                             scope.launch {
                                 prActionLoading = true
+                                prActionError = null
                                 try {
                                     val comment = GitHubApiFactory.create(TokenStore(context).getToken())
                                         .createIssueComment(parts[0], parts[1], pr.number, mapOf("body" to prCommentText.trim()))
@@ -2757,7 +2954,7 @@ fun RepositoryDetailScreen(
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (t: Throwable) {
-                                    error = t.message ?: "Unable to post PR comment"
+                                    prActionError = t.message ?: "Unable to post PR comment"
                                 } finally {
                                     prActionLoading = false
                                 }
@@ -2778,6 +2975,7 @@ fun RepositoryDetailScreen(
                     TextButton(enabled = !prActionLoading, onClick = {
                         scope.launch {
                             prActionLoading = true
+                            prActionError = null
                             try {
                                 val nextState = if (pr.state == "open") "closed" else "open"
                                 val updated = GitHubApiFactory.create(TokenStore(context).getToken())
@@ -2789,7 +2987,7 @@ fun RepositoryDetailScreen(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (t: Throwable) {
-                                error = t.message ?: "Unable to update pull request"
+                                prActionError = t.message ?: "Unable to update pull request"
                             } finally {
                                 prActionLoading = false
                             }
@@ -2813,9 +3011,18 @@ fun RepositoryDetailScreen(
                 ) {
                     OutlinedTextField(issueEditTitle, { issueEditTitle = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(issueEditBody, { issueEditBody = it }, label = { Text("Description") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    issueActionError?.let { msg ->
+                        Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        if (msg.contains("401") || msg.contains("403") || msg.contains("token", ignoreCase = true)) {
+                            OutlinedButton(onClick = { selectedIssue = null; inlineAuthOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Update GitHub Token")
+                            }
+                        }
+                    }
                     Button(enabled = !issueManageLoading && issueEditTitle.isNotBlank(), onClick = {
                         scope.launch {
                             issueManageLoading = true
+                            issueActionError = null
                             try {
                                 val updated = GitHubApiFactory.create(TokenStore(context).getToken())
                                     .updateIssue(
@@ -2828,7 +3035,7 @@ fun RepositoryDetailScreen(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Throwable) {
-                                error = failure.message ?: "Unable to update issue"
+                                issueActionError = failure.message ?: "Unable to update issue"
                             } finally {
                                 issueManageLoading = false
                             }
@@ -2846,6 +3053,7 @@ fun RepositoryDetailScreen(
                     OutlinedButton(enabled = !issueManageLoading && issueCommentText.isNotBlank(), onClick = {
                         scope.launch {
                             issueManageLoading = true
+                            issueActionError = null
                             try {
                                 val comment = GitHubApiFactory.create(TokenStore(context).getToken())
                                     .createIssueComment(parts[0], parts[1], issue.number, mapOf("body" to issueCommentText.trim()))
@@ -2855,7 +3063,7 @@ fun RepositoryDetailScreen(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Throwable) {
-                                error = failure.message ?: "Unable to post comment"
+                                issueActionError = failure.message ?: "Unable to post comment"
                             } finally {
                                 issueManageLoading = false
                             }
@@ -2868,6 +3076,7 @@ fun RepositoryDetailScreen(
                 TextButton(enabled = !issueManageLoading, onClick = {
                     scope.launch {
                         issueManageLoading = true
+                        issueActionError = null
                         try {
                             val nextState = if (issue.state == "open") "closed" else "open"
                             val updated = GitHubApiFactory.create(TokenStore(context).getToken())
@@ -2877,7 +3086,7 @@ fun RepositoryDetailScreen(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Throwable) {
-                            error = failure.message ?: "Unable to update issue"
+                            issueActionError = failure.message ?: "Unable to update issue"
                         } finally {
                             issueManageLoading = false
                         }

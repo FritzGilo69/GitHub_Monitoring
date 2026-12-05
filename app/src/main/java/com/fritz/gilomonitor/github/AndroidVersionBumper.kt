@@ -91,10 +91,11 @@ object AndroidVersionBumper {
             }
         }
         if ("app" !in candidateModules) candidateModules.add(0, "app")
+        val scriptPaths = candidateModules.distinct().flatMap { module ->
+            listOf("$module/build.gradle.kts", "$module/build.gradle")
+        } + listOf("build.gradle.kts", "build.gradle")
 
-        for (module in candidateModules.distinct()) {
-            for (fileName in listOf("build.gradle.kts", "build.gradle")) {
-                val path = "$module/$fileName"
+        for (path in scriptPaths) {
                 val fileResponse = try {
                     api.fileContent(owner, repo, Uri.encode(path, "/"), branch)
                 } catch (cancelled: CancellationException) {
@@ -109,7 +110,7 @@ object AndroidVersionBumper {
                 } ?: continue
 
                 val script = decodeContent(fileResponse.content, fileResponse.encoding) ?: continue
-                if (!AndroidProjectDetection.hasAndroidApplicationPlugin(script) && module != "app") continue
+                if (!AndroidProjectDetection.hasAndroidApplicationPlugin(script) && !path.startsWith("app/")) continue
                 val bumped = bumpGradleVersion(script) ?: continue
                 val sha = fileResponse.sha ?: continue
                 val encoded = Base64.encodeToString(bumped.updatedScript.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -141,7 +142,6 @@ object AndroidVersionBumper {
                     oldName = bumped.oldVersionName,
                     newName = bumped.newVersionName
                 )
-            }
         }
         return RepoVersionBumpOutcome.Skipped("No static versionCode found in Android Gradle script.")
     }

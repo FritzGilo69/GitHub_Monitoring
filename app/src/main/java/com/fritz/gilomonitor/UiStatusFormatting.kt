@@ -1,9 +1,12 @@
 package com.fritz.gilomonitor
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +19,8 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,8 +40,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
@@ -44,7 +54,10 @@ import com.fritz.gilomonitor.github.GitHubApiFactory
 import com.fritz.gilomonitor.github.githubWorkflowTokenType
 import com.fritz.gilomonitor.github.inspectGitHubToken
 import com.fritz.gilomonitor.security.TokenStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 const val CLASSIC_PAT_URL =
     "https://github.com/settings/tokens/new?scopes=repo,workflow&description=GitMon"
@@ -140,21 +153,72 @@ fun statusTintColor(state: String): Color = when {
 @Composable
 fun RepoIconBadge(
     isAndroid: Boolean,
+    iconPath: String? = null,
     size: Dp = 36.dp,
     modifier: Modifier = Modifier
 ) {
+    val iconModified = remember(iconPath) {
+        iconPath?.let { runCatching { File(it).takeIf { f -> f.exists() && f.length() > 0L }?.lastModified() }.getOrNull() }
+    }
+    var bitmap by remember(iconPath, iconModified) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(iconPath, iconModified) {
+        bitmap = if (!iconPath.isNullOrBlank() && iconModified != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(iconPath)?.asImageBitmap() }.getOrNull()
+            }
+        } else null
+    }
+
     val tint = if (isAndroid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
     Surface(
         modifier = modifier.size(size),
         shape = MaterialTheme.shapes.medium,
-        color = tint.copy(alpha = 0.14f)
+        color = if (bitmap != null) Color.Transparent else tint.copy(alpha = 0.14f)
     ) {
-        Icon(
-            imageVector = if (isAndroid) Icons.Default.Android else Icons.Default.AccountTree,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.padding(size * 0.22f)
-        )
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(
+                bitmap = loaded,
+                contentDescription = "Repository app icon",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
+            )
+        } else {
+            Icon(
+                imageVector = if (isAndroid) Icons.Default.Android else Icons.Default.AccountTree,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.padding(size * 0.22f)
+            )
+        }
+    }
+}
+
+@Composable
+fun VisibilityBadge(isPrivate: Boolean, modifier: Modifier = Modifier) {
+    val tint = if (isPrivate) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = tint.copy(alpha = 0.12f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                if (isPrivate) Icons.Default.Lock else Icons.Default.Public,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                if (isPrivate) "Private" else "Public",
+                style = MaterialTheme.typography.labelSmall,
+                color = tint
+            )
+        }
     }
 }
 

@@ -78,6 +78,7 @@ object RepositoryStore {
                 "repos/$safeRepo"
             )
             runCatching { baseReposDir.deleteRecursively() }
+            runCatching { File(File(context.filesDir, "repo_icons"), "$safeRepo.png").delete() }
         }
         val names = prefs.getStringSet("names", emptySet()).orEmpty().toMutableSet()
         names.removeAll { it.equals(fullName, true) }
