@@ -561,8 +561,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             }
                                         }
                                     } catch (failure: Throwable) {
-                                        apkWorkflowScanError = if (failure is retrofit2.HttpException && failure.code() == 403) {
-                                            "GitHub denied workflow listing (HTTP 403). The saved token needs Actions: read access for this repository. To start the build it will also need Actions: read and write."
+                                        apkWorkflowScanError = if (failure is retrofit2.HttpException) {
+                                            githubWorkflowHttpError("reading the repository's workflow list", failure.code(), failure.response()?.errorBody()?.string())
                                         } else failure.message ?: "Unable to inspect repository workflows."
                                     } finally {
                                         apkWorkflowScanLoading = false
@@ -1282,17 +1282,18 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                 sha = existingSha
                             )
                         )
-                        if (!response.isSuccessful) throw IllegalStateException("GitHub rejected the workflow update (HTTP ${response.code()}). Check Contents/Workflows write permission.")
+                        if (!response.isSuccessful) {
+                            dispatchMessage = githubWorkflowHttpError("writing the workflow file", response.code(), response.errorBody()?.string())
+                            return@launch
+                        }
                         generateBuildWorkflowConfirm = false
                         androidBuildPicker = false
                         apkWorkflowScanError = null
                         dispatchMessage = "Created $workflowPath on '$targetBranch'. Tap Build APK again to refresh the workflow list, then select 'GitMon Android APK'."
                     } catch (failure: Throwable) {
                         dispatchMessage = when {
-                            failure is retrofit2.HttpException && failure.code() == 403 ->
-                                "GitHub denied the workflow-file write (HTTP 403). The token needs permission to write repository workflow files, plus Actions access."
-                            failure is retrofit2.HttpException && failure.code() == 404 ->
-                                "The repository or default branch was not found. Verify the saved token can access this repository."
+                            failure is retrofit2.HttpException ->
+                                githubWorkflowHttpError("writing the workflow file", failure.code(), failure.response()?.errorBody()?.string())
                             else -> failure.message ?: "Unable to create the Android build workflow."
                         }
                     } finally {
@@ -1314,6 +1315,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 TextButton(onClick = {
                     pendingDispatch = null
                     scope.launch {
+                        var dispatchStage = "reading the workflow definition"
                         try {
                             val api = GitHubApiFactory.create(TokenStore(context).getToken())
                             // GitHub only allows workflow_dispatch for workflow files present on the default branch.
@@ -1341,8 +1343,10 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                             } else {
                                 // Snapshot existing run IDs before dispatch. This is reliable even when
                                 // the device clock is skewed or GitHub's run creation timestamp is delayed.
+                                dispatchStage = "reading workflow run history"
                                 val baselineRunIds = api.runs(parts[0], parts[1], perPage = 100,
                                     page = 1, branch = branch).workflow_runs.map { it.id }.toSet()
+                                dispatchStage = "dispatching the workflow"
                                 val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                     WorkflowDispatchRequest(ref = branch))
                                 if (response.isSuccessful) {
@@ -1361,13 +1365,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                         load()
                                         dispatchMessage = "GitHub accepted the build, but no matching run appeared within 3 minutes. Check Actions permissions and workflow history."
                                     }
-                                } else dispatchMessage = workflowDispatchError(response.code(), response.errorBody()?.string())
+                                } else dispatchMessage = githubWorkflowHttpError("dispatching the workflow", response.code(), response.errorBody()?.string())
                             }
                         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
                             dispatchMessage = if (t is retrofit2.HttpException) {
-                                workflowDispatchError(t.code(), t.response()?.errorBody()?.string())
+                                githubWorkflowHttpError(dispatchStage, t.code(), t.response()?.errorBody()?.string())
                             } else t.message ?: "Unable to prepare workflow dispatch"
                         }
                     }
@@ -1439,11 +1443,13 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                         } else {
                             dispatchInputDialog = false
                             scope.launch {
+                                var dispatchStage = "reading workflow run history"
                                 try {
                                     val api = GitHubApiFactory.create(TokenStore(context).getToken())
                                     // Take the same pre-dispatch snapshot for workflows with input parameters.
                                     val baselineRunIds = api.runs(parts[0], parts[1], perPage = 100,
                                         page = 1, branch = branch).workflow_runs.map { it.id }.toSet()
+                                    dispatchStage = "dispatching the workflow"
                                     val response = api.dispatchWorkflow(parts[0], parts[1], workflow.id,
                                         WorkflowDispatchRequest(ref = branch,
                                             inputs = dispatchInputValues.filterValues { it.isNotBlank() }))
@@ -1463,12 +1469,12 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             load()
                                             dispatchMessage = "GitHub accepted the build, but no matching run appeared within 3 minutes. Check Actions permissions and workflow history."
                                         }
-                                    } else dispatchMessage = workflowDispatchError(response.code(), response.errorBody()?.string())
+                                    } else dispatchMessage = githubWorkflowHttpError("dispatching the workflow", response.code(), response.errorBody()?.string())
                                 } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
                                     dispatchMessage = if (t is retrofit2.HttpException) {
-                                        workflowDispatchError(t.code(), t.response()?.errorBody()?.string())
+                                        githubWorkflowHttpError(dispatchStage, t.code(), t.response()?.errorBody()?.string())
                                     } else t.message ?: "Unable to dispatch workflow"
                                 } finally {
                                     dispatchWorkflow = null
@@ -1757,19 +1763,3 @@ private fun WorkspaceMetric(label: String, value: Int, modifier: Modifier = Modi
 }
 
  
-private fun workflowDispatchError(code: Int, responseBody: String?): String {
-    val githubMessage = responseBody?.let { body ->
-        runCatching { org.json.JSONObject(body).optString("message") }.getOrNull()
-    }?.takeIf { it.isNotBlank() }
-
-    return when (code) {
-        401 -> "GitHub rejected the request (HTTP 401). The saved token is invalid, expired, or revoked. Reconnect with a valid token."
-        403 -> buildString {
-            append("GitHub denied the request (HTTP 403). ")
-            append(githubMessage ?: "The token or account does not have permission to perform this action.")
-            append("\n\nFor Build APK, check that this fine-grained token has Actions: Read and write and Contents: Read-only, and that it is authorized for this repository. Organization SSO or repository policies may also block access.")
-        }
-        404 -> "GitHub returned HTTP 404. Check that the repository and workflow still exist and that the token can access this repository."
-        else -> "GitHub rejected the request (HTTP $code). " + (githubMessage ?: "Please check the repository workflow and token permissions.")
-    }
-}

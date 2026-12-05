@@ -30,6 +30,16 @@ Open this repository in a recent Android Studio release and sync Gradle. The Gra
 
 For an Android repository without an existing GitHub Actions APK workflow, GitMon can create a repository-local `workflow_dispatch` workflow. It uses the project wrapper when present and falls back to the runner's Gradle installation when the wrapper is missing, then uploads the first debug or release APK it produces as an Actions artifact.
 
+### GitHub token permissions
+
+Monitoring needs repository metadata and read access. The **Build APK** button calls GitHub's workflow-dispatch API, so the saved token must also be allowed to start Actions in the selected repository:
+
+- Fine-grained PAT: select the repository and grant `Actions: Read and write`.
+- Classic PAT: grant the `repo` scope for repository workflow access.
+- Creating or updating `.github/workflows/...` additionally needs workflow-file write permission (`Workflows: write` and repository contents write access for a fine-grained PAT, or the classic `workflow` scope).
+
+A public repository still requires a write-capable token to start a workflow. If GitHub returns HTTP 403, GitMon now preserves GitHub's reason and identifies the exact operation that was denied.
+
 ## Security
 
 Never commit GitHub tokens, OAuth client secrets, signing credentials, or private keys. Public repository monitoring works without authentication. Private repository access requires a user-provided credential with the minimum required read permissions.

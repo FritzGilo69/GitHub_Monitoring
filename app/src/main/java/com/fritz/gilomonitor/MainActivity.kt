@@ -585,7 +585,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Use a fine-grained GitHub token with Metadata: read-only and Contents: read-only for every repository you want GitMon to access. Add Actions: read-only to monitor workflows. To use Build APK or dispatch/rerun/cancel workflows, Actions must be Read and write. A read-only Actions token cannot start a build.",
+                    "For monitoring, use a fine-grained token with Metadata: read-only, Contents: read-only, and Actions: read-only for the repositories you want to access. Build APK and workflow controls need Actions: Read and write. A classic token needs the repo scope to read and dispatch workflows. If GitMon creates a workflow file, it also needs Workflows: write and Contents: write.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
@@ -625,7 +625,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                         val saved = runCatching { TokenStore(context).saveToken(candidate); true }.getOrDefault(false)
                         connected = saved
                         if (saved) {
-                            authDiagnostic = "Verified" + (result.login?.let { " as @$it" } ?: "") + ". Token saved securely."
+                            authDiagnostic = "Verified" + (result.login?.let { " as @$it" } ?: "") + " (${com.fritz.gilomonitor.github.githubWorkflowTokenType(candidate)}). Token saved securely."
                             message = "GitHub connected. Repository sync queued."
                             authOpen = false
                             token = ""
