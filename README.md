@@ -20,13 +20,15 @@ The repository is being bootstrapped. Features are marked complete only after im
 
 ## Build
 
-Open this repository in a recent Android Studio release and sync Gradle. Build with:
+Open this repository in a recent Android Studio release and sync Gradle. The Gradle wrapper is included, so the same commands work on a clean checkout:
 
 ```bash
 ./gradlew assembleDebug
 ./gradlew test
 ./gradlew lint
 ```
+
+For an Android repository without an existing GitHub Actions APK workflow, GitMon can create a repository-local `workflow_dispatch` workflow. It uses the project wrapper when present and falls back to the runner's Gradle installation when the wrapper is missing, then uploads the first debug or release APK it produces as an Actions artifact.
 
 ## Security
 

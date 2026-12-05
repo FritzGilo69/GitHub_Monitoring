@@ -11,7 +11,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Key
@@ -55,7 +57,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun GitMonTheme(content: @Composable () -> Unit) {
-    val colors = darkColorScheme(
+    val darkColors = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF63D6B2),
         onPrimary = androidx.compose.ui.graphics.Color(0xFF062B23),
         secondary = androidx.compose.ui.graphics.Color(0xFF9DB7FF),
@@ -67,8 +69,22 @@ private fun GitMonTheme(content: @Composable () -> Unit) {
         error = androidx.compose.ui.graphics.Color(0xFFFF7B82),
         outline = androidx.compose.ui.graphics.Color(0xFF344457)
     )
+    val lightColors = lightColorScheme(
+        primary = androidx.compose.ui.graphics.Color(0xFF006B58),
+        onPrimary = androidx.compose.ui.graphics.Color.White,
+        primaryContainer = androidx.compose.ui.graphics.Color(0xFF9CF2D8),
+        onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF002019),
+        secondary = androidx.compose.ui.graphics.Color(0xFF4C5F90),
+        background = androidx.compose.ui.graphics.Color(0xFFF7FAF8),
+        surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+        surfaceVariant = androidx.compose.ui.graphics.Color(0xFFE0E8E4),
+        onSurface = androidx.compose.ui.graphics.Color(0xFF18201D),
+        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF56615C),
+        error = androidx.compose.ui.graphics.Color(0xFFBA1A1A),
+        outline = androidx.compose.ui.graphics.Color(0xFF737D78)
+    )
     MaterialTheme(
-        colorScheme = colors,
+        colorScheme = if (isSystemInDarkTheme()) darkColors else lightColors,
         typography = Typography(),
         shapes = Shapes(
             extraSmall = RoundedCornerShape(8.dp),
@@ -87,6 +103,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val cache = context.getSharedPreferences("gitmon_repositories", android.content.Context.MODE_PRIVATE)
     var repositories by remember { mutableStateOf(RepositoryStore.all(context)) }
     var adding by remember { mutableStateOf(false) }
@@ -110,6 +127,12 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
     var refreshVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(message) {
+        message?.let {
+            snackbarHostState.showSnackbar(it)
+            message = null
+        }
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -127,6 +150,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
     fun reload() { repositories = RepositoryStore.all(context); refreshVersion++ }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -241,8 +265,8 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                     )
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("All", "Running", "Failed", "Passed").forEach { filter ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("All", "Running", "Failed", "Passed")) { filter ->
                             FilterChip(selected = statusFilter == filter, onClick = { statusFilter = filter },
                                 label = { Text(filter) }, shape = MaterialTheme.shapes.large)
                         }
@@ -368,10 +392,6 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit) {
                             }
                         }
                     }
-                }
-                if (message != null) item {
-                    Text(message!!, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

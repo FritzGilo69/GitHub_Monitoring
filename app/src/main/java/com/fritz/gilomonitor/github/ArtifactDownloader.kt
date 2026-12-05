@@ -16,6 +16,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object ArtifactDownloader {
+    private const val MAX_ARCHIVE_BYTES = 1024L * 1024L * 1024L
+
     private val client = OkHttpClient.Builder()
         .followRedirects(true)
         .followSslRedirects(true)
@@ -58,6 +60,9 @@ object ArtifactDownloader {
                         val target = File(directory, "artifact-$artifactId.zip")
                         val temp = File(directory, "artifact-$artifactId.zip.part")
                         val total = body.contentLength()
+                        if (total > MAX_ARCHIVE_BYTES) {
+                            throw IOException("Artifact is too large to download safely (limit: 1 GB)")
+                        }
                         if (total <= 0L) onProgress(-1)
                         body.byteStream().use { input ->
                             FileOutputStream(temp).use { output ->
@@ -69,6 +74,9 @@ object ArtifactDownloader {
                                     if (count < 0) break
                                     output.write(buffer, 0, count)
                                     copied += count
+                                    if (copied > MAX_ARCHIVE_BYTES) {
+                                        throw IOException("Artifact is too large to download safely (limit: 1 GB)")
+                                    }
                                     if (total > 0L) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
                                 }
                                 output.fd.sync()

@@ -8,7 +8,6 @@ object AndroidProjectDetection {
 
     fun isAndroidProject(rootEntries: List<GitHubContent>): Boolean {
         val names = rootEntries.map { it.name }
-        val hasGradleWrapper = names.any { it == "gradlew" || it == "gradlew.bat" }
         val hasGradleRoot = names.any {
             it == "settings.gradle" || it == "settings.gradle.kts" ||
                 it == "build.gradle" || it == "build.gradle.kts"
@@ -16,7 +15,10 @@ object AndroidProjectDetection {
         val hasAndroidModule = rootEntries.any { entry ->
             entry.type == "dir" && entry.name.lowercase() in moduleDirectoryNames
         }
-        return hasGradleWrapper && hasGradleRoot && hasAndroidModule
+        // A wrapper is strongly preferred, but its absence should not hide a
+        // valid Android project. The generated GitHub Actions workflow can use
+        // the runner's Gradle installation when a wrapper is unavailable.
+        return hasGradleRoot && hasAndroidModule
     }
 
     fun includedModulePaths(settingsScript: String): List<String> =
@@ -41,7 +43,6 @@ object AndroidProjectDetection {
         branch: String,
         rootEntries: List<GitHubContent>
     ): Boolean {
-        if (rootEntries.none { it.name == "gradlew" || it.name == "gradlew.bat" }) return false
         val settingsPath = listOf("settings.gradle.kts", "settings.gradle")
             .firstOrNull { name -> rootEntries.any { it.name == name } }
             ?: return isAndroidProject(rootEntries)

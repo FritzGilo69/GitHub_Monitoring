@@ -15,6 +15,8 @@ object SyncScheduler {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, java.time.Duration.ofSeconds(30)).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("gitmon-manual-sync", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        // A refresh button should request the latest state, not create a
+        // backlog of identical API jobs when tapped repeatedly.
+        WorkManager.getInstance(context).enqueueUniqueWork("gitmon-manual-sync", ExistingWorkPolicy.REPLACE, request)
     }
 }
