@@ -109,6 +109,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var pendingDispatch by remember { mutableStateOf<WorkflowInfo?>(null) }
     var pendingDispatchIsApk by remember { mutableStateOf(false) }
     var dispatchMessage by remember { mutableStateOf<String?>(null) }
+    var browserFallbackUrl by remember { mutableStateOf<String?>(null) }
     var dispatchInputDialog by remember { mutableStateOf(false) }
     var dispatchInputs by remember { mutableStateOf<List<WorkflowDispatchInput>>(emptyList()) }
     var dispatchInputValues by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -1314,6 +1315,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     pendingDispatch = null
+                    browserFallbackUrl = null
                     scope.launch {
                         var dispatchStage = "reading the workflow definition"
                         try {
@@ -1365,11 +1367,17 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                         load()
                                         dispatchMessage = "GitHub accepted the build, but no matching run appeared within 3 minutes. Check Actions permissions and workflow history."
                                     }
-                                } else dispatchMessage = githubWorkflowHttpError("dispatching the workflow", response.code(), response.errorBody()?.string())
+                                } else {
+                                    if (response.code() == 403) browserFallbackUrl = workflowBrowserUrl(repository, workflow.path)
+                                    dispatchMessage = githubWorkflowHttpError("dispatching the workflow", response.code(), response.errorBody()?.string())
+                                }
                             }
                         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
+                            if (t is retrofit2.HttpException && t.code() == 403) {
+                                browserFallbackUrl = workflowBrowserUrl(repository, workflow.path)
+                            }
                             dispatchMessage = if (t is retrofit2.HttpException) {
                                 githubWorkflowHttpError(dispatchStage, t.code(), t.response()?.errorBody()?.string())
                             } else t.message ?: "Unable to prepare workflow dispatch"
@@ -1469,10 +1477,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                                             load()
                                             dispatchMessage = "GitHub accepted the build, but no matching run appeared within 3 minutes. Check Actions permissions and workflow history."
                                         }
-                                    } else dispatchMessage = githubWorkflowHttpError("dispatching the workflow", response.code(), response.errorBody()?.string())
+                                    } else {
+                                        if (response.code() == 403) browserFallbackUrl = workflowBrowserUrl(repository, workflow.path)
+                                        dispatchMessage = githubWorkflowHttpError("dispatching the workflow", response.code(), response.errorBody()?.string())
+                                    }
                                 } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
+                                    if (t is retrofit2.HttpException && t.code() == 403) {
+                                        browserFallbackUrl = workflowBrowserUrl(repository, workflow.path)
+                                    }
                                     dispatchMessage = if (t is retrofit2.HttpException) {
                                         githubWorkflowHttpError(dispatchStage, t.code(), t.response()?.errorBody()?.string())
                                     } else t.message ?: "Unable to dispatch workflow"
@@ -1490,8 +1504,23 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         )
     }
     dispatchMessage?.let { message ->
-        AlertDialog(onDismissRequest = { dispatchMessage = null }, title = { Text("Workflow dispatch") },
-            text = { Text(message) }, confirmButton = { TextButton(onClick = { dispatchMessage = null }) { Text("OK") } })
+        AlertDialog(
+            onDismissRequest = { dispatchMessage = null; browserFallbackUrl = null },
+            title = { Text("Workflow dispatch") },
+            text = { Text(message) },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    browserFallbackUrl?.let { url ->
+                        TextButton(onClick = {
+                            uri.openUri(url)
+                            dispatchMessage = null
+                            browserFallbackUrl = null
+                        }) { Text("Open GitHub") }
+                    }
+                    TextButton(onClick = { dispatchMessage = null; browserFallbackUrl = null }) { Text("OK") }
+                }
+            }
+        )
     }
     pendingAction?.let { action ->
         AlertDialog(
@@ -1760,6 +1789,11 @@ private fun WorkspaceMetric(label: String, value: Int, modifier: Modifier = Modi
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
+}
+
+private fun workflowBrowserUrl(repository: String, workflowPath: String): String {
+    val fileName = workflowPath.substringAfterLast('/').ifBlank { workflowPath }
+    return "https://github.com/${repository.trim('/')}/actions/workflows/${Uri.encode(fileName)}"
 }
 
  
