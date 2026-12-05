@@ -13,14 +13,6 @@ object AndroidBuildWorkflowGenerator {
 
         on:
           workflow_dispatch:
-            inputs:
-              build_type:
-                description: Android build variant
-                required: true
-                default: debug
-                type: choice
-                options:
-                  - debug
 
         permissions:
           contents: read
