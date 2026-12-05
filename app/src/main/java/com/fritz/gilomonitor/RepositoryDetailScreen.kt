@@ -169,6 +169,8 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
     var actionsSubTab by remember { mutableIntStateOf(0) }
     var communitySubTab by remember { mutableIntStateOf(0) }
     var androidBuildPicker by remember { mutableStateOf(false) }
+    var generateBuildWorkflowConfirm by remember { mutableStateOf(false) }
+    var generatingBuildWorkflow by remember { mutableStateOf(false) }
     var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
     var explorerRequestId by remember { mutableIntStateOf(0) }
     var previewRequestId by remember { mutableIntStateOf(0) }
@@ -1228,6 +1230,11 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                     Text("Inspecting workflow definitions…", style = MaterialTheme.typography.labelSmall)
                 }
                 apkWorkflowScanError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (!apkWorkflowScanLoading && apkWorkflows.isEmpty() && androidProject) {
+                    TextButton(onClick = { generateBuildWorkflowConfirm = true }, enabled = !generatingBuildWorkflow) {
+                        Text("Create a GitMon Android build workflow")
+                    }
+                }
                 apkWorkflows.forEach { workflow ->
                     TextButton(onClick = { androidBuildPicker = false; pendingDispatchIsApk = true; pendingDispatch = workflow }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
@@ -1239,6 +1246,63 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = { androidBuildPicker = false }) { Text("Close") } }
+    )
+    if (generateBuildWorkflowConfirm) AlertDialog(
+        onDismissRequest = { if (!generatingBuildWorkflow) generateBuildWorkflowConfirm = false },
+        title = { Text("Create Android build workflow?") },
+        text = {
+            Text("GitMon will add or update ${AndroidBuildWorkflowGenerator.PATH} on the repository default branch '$defaultBranch'. It will build a debug APK and upload it as a GitHub Actions artifact. This requires repository Contents/Workflows write and Actions access. No release or publishing step is added.")
+        },
+        confirmButton = {
+            TextButton(enabled = !generatingBuildWorkflow, onClick = {
+                generatingBuildWorkflow = true
+                scope.launch {
+                    try {
+                        val token = TokenStore(context).getToken()
+                        if (token.isNullOrBlank()) throw IllegalStateException("Save a GitHub token with repository workflow-write permission before creating the build workflow.")
+                        val api = GitHubApiFactory.create(token)
+                        val targetBranch = defaultBranch.ifBlank { "main" }
+                        val workflowPath = AndroidBuildWorkflowGenerator.PATH
+                        val existingSha = try {
+                            api.workflowFile(parts[0], parts[1], Uri.encode(workflowPath, "/"), targetBranch).sha
+                        } catch (failure: retrofit2.HttpException) {
+                            if (failure.code() == 404) null else throw failure
+                        }
+                        val content = Base64.encodeToString(
+                            AndroidBuildWorkflowGenerator.gradleDebugApkWorkflow().toByteArray(Charsets.UTF_8),
+                            Base64.NO_WRAP
+                        )
+                        val response = api.createOrUpdateFile(
+                            parts[0], parts[1], Uri.encode(workflowPath, "/"),
+                            RepositoryFileWriteRequest(
+                                message = "Add GitMon Android APK build workflow",
+                                content = content,
+                                branch = targetBranch,
+                                sha = existingSha
+                            )
+                        )
+                        if (!response.isSuccessful) throw IllegalStateException("GitHub rejected the workflow update (HTTP ${response.code()}). Check Contents/Workflows write permission.")
+                        generateBuildWorkflowConfirm = false
+                        androidBuildPicker = false
+                        apkWorkflowScanError = null
+                        dispatchMessage = "Created $workflowPath on '$targetBranch'. Tap Build APK again to refresh the workflow list, then select 'GitMon Android APK'."
+                    } catch (failure: Throwable) {
+                        dispatchMessage = when {
+                            failure is retrofit2.HttpException && failure.code() == 403 ->
+                                "GitHub denied the workflow-file write (HTTP 403). The token needs permission to write repository workflow files, plus Actions access."
+                            failure is retrofit2.HttpException && failure.code() == 404 ->
+                                "The repository or default branch was not found. Verify the saved token can access this repository."
+                            else -> failure.message ?: "Unable to create the Android build workflow."
+                        }
+                    } finally {
+                        generatingBuildWorkflow = false
+                    }
+                }
+            }) { Text(if (generatingBuildWorkflow) "Creating…" else "Create workflow") }
+        },
+        dismissButton = {
+            TextButton(enabled = !generatingBuildWorkflow, onClick = { generateBuildWorkflowConfirm = false }) { Text("Cancel") }
+        }
     )
     pendingDispatch?.let { workflow ->
         AlertDialog(
