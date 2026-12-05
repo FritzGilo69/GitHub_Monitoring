@@ -10,6 +10,7 @@ import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.POST
 import retrofit2.http.PATCH
+import retrofit2.http.PUT
 import retrofit2.http.Query
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
@@ -44,6 +45,7 @@ data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowA
 data class WorkflowInfo(val id: Long, val name: String, val path: String, val state: String, val html_url: String?)
 data class WorkflowFileResponse(val content: String, val encoding: String?)
 data class RepositoryFileResponse(val content: String?, val encoding: String?, val size: Long, val download_url: String?)
+data class RepositoryFileWriteRequest(val message: String, val content: String, val branch: String, val sha: String? = null)
 data class WorkflowsResponse(val total_count: Int, val workflows: List<WorkflowInfo> = emptyList())
 data class WorkflowDispatchRequest(val ref: String, val inputs: Map<String, String> = emptyMap())
 data class GitHubContent(
@@ -155,6 +157,10 @@ interface GitHubApi {
     @GET("repos/{owner}/{repo}/contents/{path}")
     suspend fun workflowFile(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path(value = "path", encoded = true) path: String, @Query("ref") ref: String? = null): WorkflowFileResponse
+    @PUT("repos/{owner}/{repo}/contents/{path}")
+    suspend fun createOrUpdateFile(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "path", encoded = true) path: String, @Body request: RepositoryFileWriteRequest): Response<ResponseBody>
+
     @GET("repos/{owner}/{repo}/contents/{path}")
     suspend fun directoryContents(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path(value = "path", encoded = true) path: String, @Query("ref") ref: String? = null): List<GitHubContent>
