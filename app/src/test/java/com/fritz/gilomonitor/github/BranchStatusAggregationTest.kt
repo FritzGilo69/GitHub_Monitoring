@@ -12,6 +12,7 @@ class BranchStatusAggregationTest {
     }
     @Test fun everyBranchMustPassForHealthyRepository() {
         assertEquals("PASSED", aggregateBranchStatus(listOf("PASSED", "PASSED")))
+        assertEquals("PASSED", aggregateBranchStatus(listOf("PASSED", "NO_RECENT_BUILDS")))
         assertEquals("UNKNOWN", aggregateBranchStatus(listOf("PASSED", "UNKNOWN")))
     }
     @Test fun operationalProblemsRemainVisible() {

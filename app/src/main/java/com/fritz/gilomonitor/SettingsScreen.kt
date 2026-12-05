@@ -1,7 +1,9 @@
 package com.fritz.gilomonitor
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness4
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -31,10 +35,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.fritz.gilomonitor.security.TokenStore
 import com.fritz.gilomonitor.sync.SyncScheduler
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -48,19 +58,25 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val gap = if (compactLayout) 10.dp else 14.dp
+    var connected by remember { mutableStateOf(runCatching { TokenStore(context).isConnected() }.getOrDefault(false)) }
+    var authOpen by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text("Settings", style = MaterialTheme.typography.titleLarge)
-                        Text("PERSONALIZE YOUR WORKSPACE", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Account, appearance & notifications",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             )
@@ -72,9 +88,31 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             item {
+                SettingsSectionCard(
+                    title = "GitHub Account",
+                    icon = if (connected) Icons.Default.CloudDone else Icons.Default.CloudOff
+                ) {
+                    Text(
+                        if (connected) "Signed in — you can monitor private repos and build APKs."
+                        else "Not signed in — sign in to build APKs and view private repos.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { authOpen = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (connected) "Manage GitHub Token" else "Connect to GitHub")
+                    }
+                }
+            }
+            item {
                 SettingsSectionCard(title = "Appearance", icon = Icons.Default.Brightness4) {
-                    Text("Choose how GitMon looks on this device.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Pick light mode, dark mode, or match your phone's theme.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GitMonThemeMode.entries.forEach { mode ->
                             FilterChip(
@@ -89,63 +127,111 @@ fun SettingsScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Compact layout", style = MaterialTheme.typography.titleSmall)
-                            Text("Smaller type and tighter navigation show more build details.",
+                            Text(
+                                "Fit more items on screen with slightly smaller spacing.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Switch(checked = compactLayout, onCheckedChange = onCompactLayoutChange)
                     }
                 }
             }
             item {
-                SettingsSectionCard(title = "Workspace tools", icon = Icons.Default.Build) {
-                    Text("Common actions for monitoring and troubleshooting.",
+                SettingsSectionCard(title = "Sync & Notifications", icon = Icons.Default.Notifications) {
+                    Text(
+                        "Check for new builds right now or adjust Android notification settings.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            SyncScheduler.refresh(context)
-                        }, modifier = Modifier.weight(1f)) {
+                        Button(
+                            onClick = {
+                                SyncScheduler.refresh(context)
+                                Toast.makeText(context, "Checking all repos for updates…", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
-                            Text(" Sync now")
+                            Text(" Sync Now")
                         }
-                        OutlinedButton(onClick = {
-                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            })
-                        }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    })
+                                }.onFailure {
+                                    Toast.makeText(context, "Unable to open notification settings", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(Icons.Default.Notifications, contentDescription = null)
                             Text(" Alerts")
                         }
                     }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = android.net.Uri.parse("package:${context.packageName}")
-                        })
-                    }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                })
+                            }.onFailure {
+                                Toast.makeText(context, "Unable to open app settings", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Icon(Icons.Default.Settings, contentDescription = null)
-                        Text(" App permissions and storage")
+                        Text(" App Permissions & Storage")
                     }
                 }
             }
             item {
-                SettingsSectionCard(title = "About GitMon", icon = Icons.Default.Settings) {
-                    Text("A compact GitHub repository, Actions, artifact, and Android build monitor.",
+                SettingsSectionCard(title = "About GitMon", icon = Icons.Default.Info) {
+                    Text(
+                        "Version ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        "A simple way to monitor your GitHub projects, build Android APKs, and install updates right on your phone.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Theme and layout preferences are stored locally on this device.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
+    }
+
+    if (authOpen) {
+        ConnectGitHubDialog(
+            context = context,
+            currentlyConnected = connected,
+            onDismiss = { authOpen = false },
+            onConnected = { warning ->
+                connected = true
+                authOpen = false
+                SyncScheduler.refresh(context)
+                Toast.makeText(
+                    context,
+                    warning ?: "Connected to GitHub. Checking your repos…",
+                    Toast.LENGTH_LONG
+                ).show()
+            },
+            onDisconnected = {
+                connected = false
+                authOpen = false
+                Toast.makeText(context, "Signed out of GitHub", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 }
 
 @Composable
 private fun SettingsSectionCard(
     title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(Modifier.fillMaxWidth()) {

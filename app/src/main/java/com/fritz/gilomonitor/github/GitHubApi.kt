@@ -6,12 +6,15 @@ import retrofit2.Retrofit
 import retrofit2.Response
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Path
 import retrofit2.http.POST
 import retrofit2.http.PATCH
 import retrofit2.http.PUT
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import java.util.concurrent.TimeUnit
@@ -44,8 +47,15 @@ data class WorkflowStep(val name: String?, val status: String?, val conclusion: 
 data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
 data class WorkflowInfo(val id: Long, val name: String, val path: String, val state: String, val html_url: String?)
 data class WorkflowFileResponse(val content: String, val encoding: String?, val sha: String? = null)
-data class RepositoryFileResponse(val content: String?, val encoding: String?, val size: Long, val download_url: String?)
+data class RepositoryFileResponse(val content: String?, val encoding: String?, val size: Long, val download_url: String?, val sha: String? = null)
 data class RepositoryFileWriteRequest(val message: String, val content: String, val branch: String, val sha: String? = null)
+data class RepositoryFileDeleteRequest(val message: String, val sha: String, val branch: String)
+data class CreateGitRefRequest(val ref: String, val sha: String)
+data class GitRefObject(val sha: String?)
+data class GitRefResponse(val ref: String?, val `object`: GitRefObject?)
+data class CreatePullRequestRequest(val title: String, val head: String, val base: String, val body: String = "")
+data class MergePullRequestRequest(val commit_title: String? = null, val merge_method: String = "merge")
+data class MergePullRequestResponse(val merged: Boolean, val message: String?)
 data class WorkflowsResponse(val total_count: Int, val workflows: List<WorkflowInfo> = emptyList())
 data class WorkflowDispatchRequest(val ref: String, val inputs: Map<String, String> = emptyMap())
 data class GitHubContent(
@@ -140,6 +150,7 @@ interface GitHubApi {
     @POST("repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs")
     suspend fun rerunFailedJobs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("run_id") runId: Long): Response<Unit>
+    @Streaming
     @GET("repos/{owner}/{repo}/actions/jobs/{job_id}/logs")
     suspend fun jobLogs(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("job_id") jobId: Long): ResponseBody
@@ -160,6 +171,29 @@ interface GitHubApi {
     @PUT("repos/{owner}/{repo}/contents/{path}")
     suspend fun createOrUpdateFile(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path(value = "path", encoded = true) path: String, @Body request: RepositoryFileWriteRequest): Response<ResponseBody>
+    @HTTP(method = "DELETE", path = "repos/{owner}/{repo}/contents/{path}", hasBody = true)
+    suspend fun deleteFile(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "path", encoded = true) path: String, @Body request: RepositoryFileDeleteRequest): Response<ResponseBody>
+    @GET("repos/{owner}/{repo}/git/ref/heads/{branch}")
+    suspend fun branchRef(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "branch", encoded = true) branch: String): GitRefResponse
+    @POST("repos/{owner}/{repo}/git/refs")
+    suspend fun createGitRef(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Body request: CreateGitRefRequest): Response<GitRefResponse>
+    @DELETE("repos/{owner}/{repo}/git/refs/heads/{branch}")
+    suspend fun deleteBranch(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path(value = "branch", encoded = true) branch: String): Response<Unit>
+    @POST("repos/{owner}/{repo}/forks")
+    suspend fun forkRepository(@Path("owner") owner: String, @Path("repo") repo: String): Response<RepoResponse>
+    @POST("repos/{owner}/{repo}/pulls")
+    suspend fun createPullRequest(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Body request: CreatePullRequestRequest): PullRequestInfo
+    @PATCH("repos/{owner}/{repo}/pulls/{pull_number}")
+    suspend fun updatePullRequest(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("pull_number") number: Int, @Body fields: Map<String, String>): PullRequestDetail
+    @PUT("repos/{owner}/{repo}/pulls/{pull_number}/merge")
+    suspend fun mergePullRequest(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("pull_number") number: Int, @Body request: MergePullRequestRequest): Response<MergePullRequestResponse>
 
     @GET("repos/{owner}/{repo}/contents/{path}")
     suspend fun directoryContents(@Path("owner") owner: String, @Path("repo") repo: String,
@@ -219,6 +253,12 @@ interface GitHubApi {
 object GitHubApiFactory {
     @Volatile private var cachedToken: String? = null
     @Volatile private var cachedApi: GitHubApi? = null
+
+    @Synchronized
+    fun clearCache() {
+        cachedToken = null
+        cachedApi = null
+    }
 
     @Synchronized
     fun create(token: String? = null): GitHubApi {
