@@ -26,9 +26,15 @@ class AndroidProjectDetectionTest {
         )))
     }
 
-    @Test fun rejectsProjectsWithoutWrapperOrAndroidModule() {
+    @Test fun acceptsAndroidProjectsWithoutAWrapper() {
+        assertTrue(AndroidProjectDetection.isAndroidProject(listOf(
+            entry("settings.gradle"), entry("build.gradle"), entry("app", "dir")
+        )))
+    }
+
+    @Test fun rejectsProjectsWithoutGradleRootOrAndroidModule() {
         assertFalse(AndroidProjectDetection.isAndroidProject(listOf(
-            entry("settings.gradle"), entry("app", "dir")
+            entry("README.md"), entry("app", "dir")
         )))
         assertFalse(AndroidProjectDetection.isAndroidProject(listOf(
             entry("gradlew"), entry("settings.gradle"), entry("server", "dir")

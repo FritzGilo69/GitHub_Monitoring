@@ -21,8 +21,6 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
       # Keep the debug certificate stable across ephemeral GitHub-hosted runners so APK updates install over prior CI builds.
       # This is a public debug key only; never use it for Play Store or production signing.
       - name: Configure stable debug signing key
@@ -34,7 +32,9 @@ jobs:
           sha256sum .github/debug-signing.keystore
           keytool -list -v -keystore .github/debug-signing.keystore -storepass android -alias androiddebugkey | grep -E "SHA256:"
       - name: Assemble debug APK
-        run: gradle --no-daemon assembleDebug
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
       - name: Verify APK signature and certificate
         shell: bash
         run: |
@@ -56,9 +56,9 @@ jobs:
           echo "APK certificate matches the pinned CI keystore: $APK_CERT"
           echo "$APK_CERT" > app/build/outputs/apk/debug/certificate-sha256.txt
       - name: Unit tests
-        run: gradle --no-daemon test
+        run: ./gradlew --no-daemon test
       - name: Android lint
-        run: gradle --no-daemon lint
+        run: ./gradlew --no-daemon lint
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4

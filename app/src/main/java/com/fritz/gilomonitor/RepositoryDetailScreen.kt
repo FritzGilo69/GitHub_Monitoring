@@ -517,7 +517,7 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Android project detected", style = MaterialTheme.typography.titleMedium)
-                        Text("Gradle wrapper, build configuration, and app module found. Build using this repository's GitHub Actions workflow.", style = MaterialTheme.typography.bodySmall)
+                        Text("A Gradle Android application module was found. GitMon can use an existing APK workflow or create a small build workflow for this repository.", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 androidBuildPicker = true
@@ -1224,15 +1224,16 @@ fun RepositoryDetailScreen(repository: String, onBack: () -> Unit) {
         title = { Text("Choose Android build workflow") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text("Only workflows verified to support manual dispatch and upload an Android APK are listed.", style = MaterialTheme.typography.bodySmall)
+                Text("Choose an existing workflow that can produce an APK, or let GitMon add a reusable Android build workflow.", style = MaterialTheme.typography.bodySmall)
                 if (apkWorkflowScanLoading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text("Inspecting workflow definitions…", style = MaterialTheme.typography.labelSmall)
                 }
                 apkWorkflowScanError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (!apkWorkflowScanLoading && apkWorkflows.isEmpty() && androidProject) {
-                    TextButton(onClick = { generateBuildWorkflowConfirm = true }, enabled = !generatingBuildWorkflow) {
-                        Text("Create a GitMon Android build workflow")
+                    Button(onClick = { generateBuildWorkflowConfirm = true }, enabled = !generatingBuildWorkflow,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text("Create Android build workflow")
                     }
                 }
                 apkWorkflows.forEach { workflow ->

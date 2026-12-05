@@ -8,7 +8,10 @@ class AndroidBuildWorkflowGeneratorTest {
         val yaml = AndroidBuildWorkflowGenerator.gradleDebugApkWorkflow()
         assertTrue(WorkflowValidation.supportsManualDispatch(yaml))
         assertTrue(WorkflowValidation.buildsAndroidApkArtifact(yaml))
-        assertTrue(yaml.contains("./gradlew --no-daemon assembleDebug"))
+        assertTrue(yaml.contains("./gradlew --no-daemon"))
+        assertTrue(yaml.contains("assembleDebug"))
+        assertTrue(yaml.contains("gradle --no-daemon"))
+        assertTrue(yaml.contains("assembleRelease"))
         assertTrue(yaml.contains("if-no-files-found: error"))
         assertTrue(yaml.contains("permissions:\n  contents: read"))
     }

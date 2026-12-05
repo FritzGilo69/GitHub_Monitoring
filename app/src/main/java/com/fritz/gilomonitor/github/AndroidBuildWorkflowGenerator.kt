@@ -38,12 +38,31 @@ object AndroidBuildWorkflowGenerator {
 
               - name: Set up Gradle
                 uses: gradle/actions/setup-gradle@v4
+                with:
+                  gradle-version: '8.11.1'
 
-              - name: Make Gradle wrapper executable
-                run: chmod +x ./gradlew
+              - name: Assemble an Android APK
+                shell: bash
+                run: |
+                  set -euo pipefail
+                  if [[ -x ./gradlew ]]; then
+                    GRADLE=(./gradlew --no-daemon)
+                  elif [[ -f ./gradlew ]]; then
+                    chmod +x ./gradlew
+                    GRADLE=(./gradlew --no-daemon)
+                  else
+                    GRADLE=(gradle --no-daemon)
+                  fi
 
-              - name: Assemble debug APK
-                run: ./gradlew --no-daemon assembleDebug
+                  TASKS="${'$'}(${'$'}{GRADLE[@]} tasks --all --console=plain)"
+                  if grep -Eq '(^|[[:space:]:])assembleDebug([[:space:]]|$)' <<< "${'$'}TASKS"; then
+                    "${'$'}{GRADLE[@]}" assembleDebug
+                  elif grep -Eq '(^|[[:space:]:])assembleRelease([[:space:]]|$)' <<< "${'$'}TASKS"; then
+                    "${'$'}{GRADLE[@]}" assembleRelease
+                  else
+                    echo "No assembleDebug or assembleRelease task was found."
+                    exit 1
+                  fi
 
               - name: Upload APK artifact
                 uses: actions/upload-artifact@v4
