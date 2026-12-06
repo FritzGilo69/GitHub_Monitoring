@@ -24,6 +24,10 @@ object PullMergeLogic {
         return "Merge branch '$cleanHead' into $cleanBase"
     }
 
+    /** A merge is allowed only after the current branch pair was compared successfully. */
+    fun hasCommitsToMerge(compare: CompareResponse?): Boolean =
+        compare?.ahead_by?.let { it > 0 } == true
+
     fun pickDefaultMergeSourceBranch(
         currentBranch: String,
         defaultBranch: String,

@@ -293,6 +293,15 @@ fun PullAndMergeDialog(
         }
         mergeCompareLoading = true
         mergeCompareError = null
+        // Clear the previous pair before loading the new comparison. Otherwise
+        // the old ahead count can leave Merge enabled for a different pair.
+        mergeCompare = null
+        mergeSourceChecks = emptyList()
+        matchingOpenPr = null
+        mergeSourceLatestCommit = null
+        mergeTargetLatestCommit = null
+        mergeActionError = null
+        mergeOutcome = null
         mergeConflictDetected = false
         try {
             val token = runCatching { TokenStore(context).getToken() }.getOrNull()
@@ -1187,9 +1196,9 @@ fun PullAndMergeDialog(
             } else {
                 val headTrim = mergeSource.trim()
                 val baseTrim = mergeTarget.trim()
-                val hasCommitsToMerge = (mergeCompare?.ahead_by ?: 1) > 0
+                val hasCommitsToMerge = PullMergeLogic.hasCommitsToMerge(mergeCompare)
                 Button(
-                    enabled = !busy && headTrim.isNotBlank() && baseTrim.isNotBlank() && headTrim != baseTrim && hasCommitsToMerge,
+                    enabled = !busy && !mergeCompareLoading && headTrim.isNotBlank() && baseTrim.isNotBlank() && headTrim != baseTrim && hasCommitsToMerge,
                     onClick = {
                         mergingNow = true
                         mergeActionError = null
