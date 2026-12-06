@@ -58,6 +58,8 @@ data class WorkflowStep(val name: String?, val status: String?, val conclusion: 
 data class ArtifactsResponse(val total_count: Int, val artifacts: List<WorkflowArtifact> = emptyList())
 data class WorkflowInfo(val id: Long, val name: String, val path: String, val state: String, val html_url: String?)
 data class WorkflowFileResponse(val content: String, val encoding: String?, val sha: String? = null)
+data class RepositoryFileResponse(val content: String?, val encoding: String?, val size: Long, val download_url: String?)
+data class RepositoryFileWriteRequest(val message: String, val content: String, val branch: String, val sha: String? = null)
 data class RepositoryFileResponse(val content: String?, val encoding: String?, val size: Long, val download_url: String?, val sha: String? = null)
 data class RepositoryFileWriteRequest(val message: String, val content: String, val branch: String, val sha: String? = null)
 data class RepositoryFileDeleteRequest(val message: String, val sha: String, val branch: String)

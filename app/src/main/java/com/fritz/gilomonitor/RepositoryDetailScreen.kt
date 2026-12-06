@@ -2655,6 +2655,12 @@ fun RepositoryDetailScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Create Build Workflow") }
                 }
+                apkWorkflowScanError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (!apkWorkflowScanLoading && apkWorkflows.isEmpty() && androidProject) {
+                    TextButton(onClick = { generateBuildWorkflowConfirm = true }, enabled = !generatingBuildWorkflow) {
+                        Text("Create a GitMon Android build workflow")
+                    }
+                }
                 apkWorkflows.forEach { workflow ->
                     OutlinedButton(
                         onClick = {
@@ -2698,6 +2704,11 @@ fun RepositoryDetailScreen(
         },
         confirmButton = { TextButton(onClick = { androidBuildPicker = false }) { Text("Close") } }
     )
+    if (generateBuildWorkflowConfirm) AlertDialog(
+        onDismissRequest = { if (!generatingBuildWorkflow) generateBuildWorkflowConfirm = false },
+        title = { Text("Create Android build workflow?") },
+        text = {
+            Text("GitMon will add or update ${AndroidBuildWorkflowGenerator.PATH} on the repository default branch '$defaultBranch'. It will build a debug APK and upload it as a GitHub Actions artifact. This requires repository Contents/Workflows write and Actions access. No release or publishing step is added.")
 
     if (generateBuildWorkflowConfirm) AlertDialog(
         onDismissRequest = { if (!generatingBuildWorkflow) generateBuildWorkflowConfirm = false },
@@ -2713,6 +2724,9 @@ fun RepositoryDetailScreen(
                 scope.launch {
                     try {
                         val token = TokenStore(context).getToken()
+                        if (token.isNullOrBlank()) throw IllegalStateException("Save a GitHub token with repository workflow-write permission before creating the build workflow.")
+                        val api = GitHubApiFactory.create(token)
+                        val targetBranch = defaultBranch.ifBlank { "main" }
                         if (token.isNullOrBlank()) throw IllegalStateException("Please sign in to GitHub first before creating a workflow.")
                         val api = GitHubApiFactory.create(token)
                         val targetBranch = branch.ifBlank { defaultBranch.ifBlank { "main" } }
@@ -2735,6 +2749,18 @@ fun RepositoryDetailScreen(
                                 sha = existingSha
                             )
                         )
+                        if (!response.isSuccessful) throw IllegalStateException("GitHub rejected the workflow update (HTTP ${response.code()}). Check Contents/Workflows write permission.")
+                        generateBuildWorkflowConfirm = false
+                        androidBuildPicker = false
+                        apkWorkflowScanError = null
+                        dispatchMessage = "Created $workflowPath on '$targetBranch'. Tap Build APK again to refresh the workflow list, then select 'GitMon Android APK'."
+                    } catch (failure: Throwable) {
+                        dispatchMessage = when {
+                            failure is retrofit2.HttpException && failure.code() == 403 ->
+                                "GitHub denied the workflow-file write (HTTP 403). The token needs permission to write repository workflow files, plus Actions access."
+                            failure is retrofit2.HttpException && failure.code() == 404 ->
+                                "The repository or default branch was not found. Verify the saved token can access this repository."
+                            else -> failure.message ?: "Unable to create the Android build workflow."
                         response.body()?.close()
                         generateBuildWorkflowConfirm = false
                         if (!response.isSuccessful) {
@@ -2762,6 +2788,7 @@ fun RepositoryDetailScreen(
                         generatingBuildWorkflow = false
                     }
                 }
+            }) { Text(if (generatingBuildWorkflow) "Creating…" else "Create workflow") }
             }) { Text(if (generatingBuildWorkflow) "Creating…" else "Create") }
         },
         dismissButton = {
