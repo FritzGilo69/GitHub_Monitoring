@@ -65,8 +65,22 @@ data class CreateGitRefRequest(val ref: String, val sha: String)
 data class GitRefObject(val sha: String?)
 data class GitRefResponse(val ref: String?, val `object`: GitRefObject?)
 data class CreatePullRequestRequest(val title: String, val head: String, val base: String, val body: String = "")
-data class MergePullRequestRequest(val commit_title: String? = null, val merge_method: String = "merge")
-data class MergePullRequestResponse(val merged: Boolean, val message: String?)
+data class MergePullRequestRequest(
+    val commit_title: String? = null,
+    val commit_message: String? = null,
+    val merge_method: String = "merge"
+)
+data class MergePullRequestResponse(val merged: Boolean, val message: String?, val sha: String? = null)
+data class BranchMergeRequest(val base: String, val head: String, val commit_message: String? = null)
+data class BranchMergeResponse(val sha: String? = null, val html_url: String? = null, val commit: CommitBody? = null)
+data class UpdatePullRequestBranchRequest(val expected_head_sha: String? = null)
+data class UpdatePullRequestBranchResponse(val message: String? = null, val url: String? = null)
+data class CommitDetail(
+    val sha: String,
+    val html_url: String? = null,
+    val commit: CommitBody? = null,
+    val files: List<CompareFile> = emptyList()
+)
 data class WorkflowsResponse(val total_count: Int, val workflows: List<WorkflowInfo> = emptyList())
 data class WorkflowDispatchRequest(val ref: String, val inputs: Map<String, String> = emptyMap())
 data class GitHubContent(
@@ -105,12 +119,22 @@ data class ReleaseInfo(
 )
 data class ReleaseAsset(val name: String, val size: Long, val download_count: Int, val browser_download_url: String?)
 data class CompareResponse(
-    val status: String?, val ahead_by: Int = 0, val behind_by: Int = 0,
-    val total_commits: Int = 0, val files: List<CompareFile> = emptyList()
+    val status: String?,
+    val ahead_by: Int = 0,
+    val behind_by: Int = 0,
+    val total_commits: Int = 0,
+    val html_url: String? = null,
+    val commits: List<CommitInfo> = emptyList(),
+    val files: List<CompareFile> = emptyList()
 )
 data class CompareFile(
-    val filename: String, val status: String?, val additions: Int = 0,
-    val deletions: Int = 0, val changes: Int = 0
+    val filename: String,
+    val status: String?,
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val changes: Int = 0,
+    val patch: String? = null,
+    val previous_filename: String? = null
 )
 data class CheckRunsResponse(val total_count: Int, val check_runs: List<CheckRunInfo> = emptyList())
 data class CheckRunInfo(
@@ -153,6 +177,12 @@ interface GitHubApi {
     suspend fun commits(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("sha") branch: String? = null, @Query("per_page") perPage: Int = 10,
         @Query("page") page: Int = 1): List<CommitInfo>
+    @GET("repos/{owner}/{repo}/commits/{ref}")
+    suspend fun commitDetail(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path(value = "ref", encoded = true) ref: String
+    ): CommitDetail
     @GET("repos/{owner}/{repo}/actions/workflows")
     suspend fun workflows(@Path("owner") owner: String, @Path("repo") repo: String,
         @Query("per_page") perPage: Int = 100): WorkflowsResponse
@@ -217,6 +247,12 @@ interface GitHubApi {
     @PUT("repos/{owner}/{repo}/pulls/{pull_number}/merge")
     suspend fun mergePullRequest(@Path("owner") owner: String, @Path("repo") repo: String,
         @Path("pull_number") number: Int, @Body request: MergePullRequestRequest): Response<MergePullRequestResponse>
+    @PUT("repos/{owner}/{repo}/pulls/{pull_number}/update-branch")
+    suspend fun updatePullRequestBranch(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Path("pull_number") number: Int, @Body request: UpdatePullRequestBranchRequest = UpdatePullRequestBranchRequest()): Response<UpdatePullRequestBranchResponse>
+    @POST("repos/{owner}/{repo}/merges")
+    suspend fun mergeBranches(@Path("owner") owner: String, @Path("repo") repo: String,
+        @Body request: BranchMergeRequest): Response<BranchMergeResponse>
 
     @GET("repos/{owner}/{repo}/contents/{path}")
     suspend fun directoryContents(@Path("owner") owner: String, @Path("repo") repo: String,

@@ -1153,11 +1153,16 @@ fun LocalRepoCopyDialog(
     onRefreshCopy: () -> Unit,
     onDeleteCopy: (() -> Unit)? = null,
     onPushedToBranch: (targetBranch: String) -> Unit = {},
+    onOpenPullMerge: (() -> Unit)? = null,
     onNeedToken: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val owner = remember(repository) { repository.substringBefore('/', "") }
     val repo = remember(repository) { repository.substringAfter('/', repository) }
+    val lastPulledSha = remember(localDirPath, repository) {
+        context.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE)
+            .getString("local_repo_sha:$repository", null)
+    }
     val rootDir = remember(localDirPath) { File(localDirPath) }
     var currentDir by remember(localDirPath) { mutableStateOf(rootDir) }
     var query by remember(localDirPath) { mutableStateOf("") }
@@ -1192,7 +1197,7 @@ fun LocalRepoCopyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Branch: $branch · $fileCount files saved on your phone",
+                    "Branch: $branch" + (lastPulledSha?.let { " (${it.take(7)})" }.orEmpty()) + " · $fileCount files saved on your phone",
                     style = MaterialTheme.typography.bodySmall
                 )
                 zipLocation?.let {
@@ -1201,6 +1206,12 @@ fun LocalRepoCopyDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (onOpenPullMerge != null) {
+                    OutlinedButton(
+                        onClick = onOpenPullMerge,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Pull Updates or Merge Branches") }
                 }
                 if (editedPaths.isNotEmpty()) {
                     Button(

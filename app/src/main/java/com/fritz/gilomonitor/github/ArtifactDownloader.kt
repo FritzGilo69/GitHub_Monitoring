@@ -38,7 +38,8 @@ data class LocalRepoCopy(
     val localDir: File,
     val fileCount: Int,
     val zipLocation: String,
-    val zipUri: Uri
+    val zipUri: Uri,
+    val preservedCount: Int = 0
 )
 
 object ArtifactDownloader {
@@ -307,13 +308,34 @@ object ArtifactDownloader {
         token: String?,
         owner: String,
         repo: String,
-        branch: String
+        branch: String,
+        preserveRelativePaths: Set<String> = emptySet()
     ): LocalRepoCopy = withContext(Dispatchers.IO) {
         val repository = "$owner/$repo"
         val safeRepo = repository.replace('/', '_').replace(Regex("""[^A-Za-z0-9._-]"""), "_").ifBlank { "repo" }
         val safeBranch = branch.replace('/', '_').replace(Regex("""[^A-Za-z0-9._-]"""), "_").ifBlank { "main" }
         val zipName = "${repo.replace(Regex("""[^A-Za-z0-9._-]"""), "_")}-$safeBranch.zip"
         val zipUrl = "https://api.github.com/repos/$owner/$repo/zipball/${Uri.encode(branch, "/")}"
+
+        val baseReposDir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir,
+            "repos"
+        ).apply { mkdirs() }
+        val targetDir = File(baseReposDir, "$safeRepo/$safeBranch")
+        val targetCanonical = targetDir.canonicalPath + File.separator
+        val backups = mutableMapOf<String, ByteArray>()
+        if (targetDir.exists() && preserveRelativePaths.isNotEmpty()) {
+            preserveRelativePaths.forEach { rel ->
+                val cleanRel = rel.trim().trimStart('/').replace('\\', '/')
+                if (cleanRel.isBlank() || cleanRel.contains("..")) return@forEach
+                val src = File(targetDir, cleanRel)
+                if (src.exists() && src.isFile && src.length() <= 5L * 1024L * 1024L &&
+                    src.canonicalPath.startsWith(targetCanonical)
+                ) {
+                    runCatching { src.readBytes() }.getOrNull()?.let { backups[cleanRel] = it }
+                }
+            }
+        }
 
         val downloadedZip = downloadToDeviceDownloads(
             context = context,
@@ -324,11 +346,6 @@ object ArtifactDownloader {
             fileName = zipName
         )
 
-        val baseReposDir = File(
-            context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir,
-            "repos"
-        ).apply { mkdirs() }
-        val targetDir = File(baseReposDir, "$safeRepo/$safeBranch")
         if (targetDir.exists()) targetDir.deleteRecursively()
         targetDir.mkdirs()
 
@@ -373,11 +390,24 @@ object ArtifactDownloader {
             }
         } ?: throw IOException("Unable to read downloaded repository ZIP")
 
+        var restoredCount = 0
+        backups.forEach { (rel, bytes) ->
+            val dst = File(targetDir, rel)
+            if (dst.canonicalPath.startsWith(destCanonical)) {
+                runCatching {
+                    dst.parentFile?.mkdirs()
+                    dst.writeBytes(bytes)
+                    restoredCount++
+                }
+            }
+        }
+
         LocalRepoCopy(
             localDir = targetDir,
             fileCount = extractedCount,
             zipLocation = downloadedZip.displayLocation,
-            zipUri = downloadedZip.uri
+            zipUri = downloadedZip.uri,
+            preservedCount = restoredCount
         )
     }
 }

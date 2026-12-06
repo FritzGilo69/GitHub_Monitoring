@@ -36,6 +36,7 @@ fun githubWorkflowHttpError(operation: String, code: Int, responseBody: String?)
         operation.contains("upload", ignoreCase = true) ||
         operation.contains("fork", ignoreCase = true) ||
         operation.contains("pull request", ignoreCase = true) ||
+        operation.contains("merg", ignoreCase = true) ||
         operation.contains("version", ignoreCase = true)
     return when (code) {
         401 -> "GitHub rejected $operation (HTTP 401). The saved token is invalid, expired, or revoked. Reconnect GitHub with a valid token."
@@ -68,10 +69,16 @@ fun githubWorkflowHttpError(operation: String, code: Int, responseBody: String?)
             append("GitHub reported a conflict while $operation (HTTP 409)")
             append(reason)
             append(".")
-            if (details.message?.contains("empty", ignoreCase = true) == true) {
-                append(" Push or upload a file first so the repository has an initial commit and branch.")
-            } else {
-                append(" Another commit may have updated the file or branch — refresh and try again.")
+            when {
+                details.message?.contains("empty", ignoreCase = true) == true -> {
+                    append(" Push or upload a file first so the repository has an initial commit and branch.")
+                }
+                operation.contains("merg", ignoreCase = true) -> {
+                    append(" Both branches changed the same lines in one or more files. Open on GitHub or create a Pull Request to resolve the merge conflict.")
+                }
+                else -> {
+                    append(" Another commit may have updated the file or branch — refresh and try again.")
+                }
             }
         }
         422 -> buildString {

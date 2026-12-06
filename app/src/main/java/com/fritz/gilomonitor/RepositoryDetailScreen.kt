@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallMerge
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
@@ -187,7 +188,8 @@ fun RepositoryDetailScreen(
     repository: String,
     onBack: () -> Unit,
     onSettings: () -> Unit = {},
-    onOpenRepository: (String) -> Unit = {}
+    onOpenRepository: (String) -> Unit = {},
+    initialPullMergeTab: Int? = null
 ) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -344,6 +346,9 @@ fun RepositoryDetailScreen(
     var downloadedFile by remember { mutableStateOf<DownloadedRepoFile?>(null) }
     var localRepoCopy by remember { mutableStateOf<LocalRepoCopy?>(null) }
     var localRepoVersion by remember { mutableIntStateOf(0) }
+    var pullMergeDialogTab by remember { mutableStateOf<Int?>(initialPullMergeTab) }
+    var pullMergeSourceHint by remember { mutableStateOf<String?>(null) }
+    var pullMergeTargetHint by remember { mutableStateOf<String?>(null) }
     var downloadingBanner by remember { mutableStateOf<String?>(null) }
     var autoIncrementVersionOnBuild by remember { mutableStateOf(true) }
 
@@ -382,20 +387,29 @@ fun RepositoryDetailScreen(
         scope.launch {
             try {
                 val token = runCatching { TokenStore(context).getToken() }.getOrNull()
+                val localDirPrev = prefs.getString("local_repo_path:$repository", null)?.let(::File)
+                val preserveSet = if (localDirPrev != null && localDirPrev.exists()) {
+                    prefs.getStringSet("local_edited_paths:$repository", emptySet()).orEmpty()
+                } else emptySet()
                 val copy = ArtifactDownloader.downloadRepoLocally(
                     context = context,
                     token = token,
                     owner = parts[0],
                     repo = parts[1],
-                    branch = branch
+                    branch = branch,
+                    preserveRelativePaths = preserveSet
                 )
-                prefs.edit()
+                val remoteSha = commits.firstOrNull()?.sha ?: runCatching {
+                    GitHubApiFactory.create(token).branchDetail(parts[0], parts[1], Uri.encode(branch, "/")).commit?.sha
+                }.getOrNull()
+                val editor = prefs.edit()
                     .putString("local_repo_path:$repository", copy.localDir.absolutePath)
                     .putInt("local_repo_files:$repository", copy.fileCount)
                     .putString("local_repo_branch:$repository", branch)
                     .putString("local_repo_zip_uri:$repository", copy.zipUri.toString())
                     .putString("local_repo_zip_loc:$repository", copy.zipLocation)
-                    .apply()
+                if (!remoteSha.isNullOrBlank()) editor.putString("local_repo_sha:$repository", remoteSha)
+                editor.apply()
                 localRepoVersion++
                 localRepoCopy = copy
             } catch (cancelled: CancellationException) {
@@ -1079,6 +1093,79 @@ fun RepositoryDetailScreen(
                                     enabled = !visibilityUpdating
                                 ) {
                                     Text(if (repoIsPrivate) "Make Public" else "Make Private")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Pull & Merge (AI Sync) card right on Home tab
+                item {
+                    val savedLocalSha = remember(localRepoVersion, repository) {
+                        prefs.getString("local_repo_sha:$repository", null)
+                    }
+                    val savedLocalBranch = remember(localRepoVersion, repository) {
+                        prefs.getString("local_repo_branch:$repository", null)
+                    }
+                    val remoteHead = commits.firstOrNull()
+                    val remoteShort = remoteHead?.sha?.take(7)
+                    val openPrCount = pullRequests.count { it.state == "open" }
+                    val otherBranchesCount = (branches.size - 1).coerceAtLeast(0)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.CallMerge, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                                Column(Modifier.weight(1f)) {
+                                    Text("Pull & Merge (AI Sync)", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Pull commits pushed by AI tools, inspect file diffs & conflicts, and merge branches or PRs.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            val syncSummary = buildString {
+                                if (remoteShort != null) append("GitHub '$branch': $remoteShort")
+                                else append("Branch: $branch")
+                                if (!savedLocalSha.isNullOrBlank() && savedLocalBranch == branch) {
+                                    if (remoteHead?.sha == savedLocalSha) append(" · Local copy up to date")
+                                    else append(" · Newer commit on GitHub (phone has ${savedLocalSha.take(7)})")
+                                }
+                                if (otherBranchesCount > 0) append(" · $otherBranchesCount other branch(es)")
+                                if (openPrCount > 0) append(" · $openPrCount open PR(s)")
+                            }
+                            Text(
+                                syncSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        pullMergeSourceHint = null
+                                        pullMergeTargetHint = branch
+                                        pullMergeDialogTab = 0
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Pull Updates", maxLines = 1)
+                                }
+                                Button(
+                                    onClick = {
+                                        pullMergeSourceHint = null
+                                        pullMergeTargetHint = null
+                                        pullMergeDialogTab = 1
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.CallMerge, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Merge Branch", maxLines = 1)
                                 }
                             }
                         }
@@ -1797,6 +1884,18 @@ fun RepositoryDetailScreen(
                                         Text("+${file.additions} / -${file.deletions}", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
+                                compareBranch?.let { cmpTarget ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                pullMergeSourceHint = cmpTarget
+                                                pullMergeTargetHint = branch
+                                                pullMergeDialogTab = 1
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Merge '$cmpTarget' → '$branch'", maxLines = 1) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2367,6 +2466,7 @@ fun RepositoryDetailScreen(
                     .remove("local_repo_zip_uri:$repository")
                     .remove("local_repo_zip_loc:$repository")
                     .remove("local_edited_paths:$repository")
+                    .remove("local_repo_sha:$repository")
                     .apply()
                 localRepoCopy = null
                 localRepoVersion++
@@ -2383,11 +2483,77 @@ fun RepositoryDetailScreen(
                     scope.launch { load() }
                 }
             },
+            onOpenPullMerge = {
+                localRepoCopy = null
+                pullMergeSourceHint = null
+                pullMergeTargetHint = branch
+                pullMergeDialogTab = 0
+            },
             onNeedToken = {
                 localRepoCopy = null
                 inlineAuthOpen = true
             }
         )
+    }
+
+    pullMergeDialogTab?.let { initialTab ->
+        if (parts.size == 2) {
+            PullAndMergeDialog(
+                context = context,
+                owner = parts[0],
+                repo = parts[1],
+                currentBranch = branch,
+                defaultBranch = defaultBranch,
+                branches = branches,
+                pullRequests = pullRequests,
+                isAndroidProject = androidProject,
+                initialTab = initialTab,
+                initialSourceBranch = pullMergeSourceHint,
+                initialTargetBranch = pullMergeTargetHint,
+                onDismiss = {
+                    pullMergeDialogTab = null
+                    pullMergeSourceHint = null
+                    pullMergeTargetHint = null
+                },
+                onPulledLocalCopy = { pulledBranch, _, _ ->
+                    localRepoVersion++
+                    if (pulledBranch != branch) {
+                        branch = pulledBranch
+                        prefs.edit().putString("branch:$repository", branch).apply()
+                    } else {
+                        scope.launch { load() }
+                    }
+                },
+                onMerged = { nextBranch, deletedSourceBranch ->
+                    if (deletedSourceBranch != null) {
+                        branches = branches.filterNot { it.name == deletedSourceBranch }
+                    }
+                    if (nextBranch != branch && nextBranch.isNotBlank()) {
+                        branch = nextBranch
+                        prefs.edit().putString("branch:$repository", branch).apply()
+                    } else {
+                        scope.launch { load() }
+                    }
+                },
+                onOpenLocalCopy = { _, copy ->
+                    pullMergeDialogTab = null
+                    localRepoCopy = copy
+                },
+                onTriggerBuildApk = { targetBranch ->
+                    pullMergeDialogTab = null
+                    if (targetBranch != branch && targetBranch.isNotBlank()) {
+                        branch = targetBranch
+                        prefs.edit().putString("branch:$repository", branch).apply()
+                    }
+                    startBuildWorkflowScan()
+                },
+                onOpenUrl = { url -> openUrl(url) },
+                onNeedToken = {
+                    pullMergeDialogTab = null
+                    inlineAuthOpen = true
+                }
+            )
+        }
     }
 
     if (visibilityConfirmDialog && parts.size == 2) {
@@ -2871,8 +3037,23 @@ fun RepositoryDetailScreen(
                         }
                     }
                     if (pr.state == "open" && !pr.draft) {
+                        val prSummary = pullRequests.firstOrNull { it.number == pr.number }
+                        val prHeadRef = prSummary?.head?.ref
+                        val mergeableLabel = when (pr.mergeable) {
+                            true -> "Clean — no merge conflicts"
+                            false -> "Merge conflicts detected!"
+                            null -> "Checking merge status (${pr.mergeable_state ?: "pending"})"
+                        }
+                        var deletePrBranchAfterMerge by remember(pr.number) {
+                            mutableStateOf(prHeadRef != null && prHeadRef != defaultBranch)
+                        }
                         HorizontalDivider()
                         Text("Merge Pull Request", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            mergeableLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (pr.mergeable == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("merge" to "Merge", "squash" to "Squash", "rebase" to "Rebase").forEach { (method, label) ->
                                 FilterChip(
@@ -2882,6 +3063,45 @@ fun RepositoryDetailScreen(
                                 )
                             }
                         }
+                        if (prHeadRef != null && prHeadRef != defaultBranch) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { if (!prActionLoading) deletePrBranchAfterMerge = !deletePrBranchAfterMerge },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = deletePrBranchAfterMerge,
+                                    onCheckedChange = { if (!prActionLoading) deletePrBranchAfterMerge = it }
+                                )
+                                Text("Delete branch '$prHeadRef' after merge", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        OutlinedButton(
+                            enabled = !prActionLoading,
+                            onClick = {
+                                scope.launch {
+                                    prActionLoading = true
+                                    prActionError = null
+                                    try {
+                                        val api = GitHubApiFactory.create(TokenStore(context).getToken())
+                                        val resp = api.updatePullRequestBranch(parts[0], parts[1], pr.number)
+                                        if (resp.isSuccessful) {
+                                            Toast.makeText(context, "Pull request branch updated from base!", Toast.LENGTH_SHORT).show()
+                                            selectedPr = api.pullRequestDetail(parts[0], parts[1], pr.number)
+                                        } else {
+                                            val err = withContext(Dispatchers.IO) { resp.errorBody()?.string() }
+                                            prActionError = githubWorkflowHttpError("updating pull request branch", resp.code(), err)
+                                        }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (t: Throwable) {
+                                        prActionError = t.message ?: "Unable to update branch"
+                                    } finally {
+                                        prActionLoading = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Update PR Branch with Latest Base") }
                         Button(
                             enabled = !prActionLoading,
                             onClick = {
@@ -2895,11 +3115,20 @@ fun RepositoryDetailScreen(
                                             MergePullRequestRequest(merge_method = prMergeMethod)
                                         )
                                         if (resp.isSuccessful && resp.body()?.merged == true) {
+                                            if (deletePrBranchAfterMerge && prHeadRef != null && prHeadRef != defaultBranch) {
+                                                val del = runCatching {
+                                                    api.deleteBranch(parts[0], parts[1], Uri.encode(prHeadRef, "/"))
+                                                }.getOrNull()
+                                                if (del?.isSuccessful == true) {
+                                                    branches = branches.filterNot { it.name == prHeadRef }
+                                                }
+                                            }
                                             Toast.makeText(context, "Pull request #${pr.number} merged!", Toast.LENGTH_LONG).show()
                                             selectedPr = pr.copy(state = "closed")
                                             pullRequests = pullRequests.map {
                                                 if (it.number == pr.number) it.copy(state = "closed") else it
                                             }
+                                            scope.launch { load() }
                                         } else {
                                             val err = withContext(Dispatchers.IO) { resp.errorBody()?.string() }
                                             prActionError = githubWorkflowHttpError("merging pull request", resp.code(), err)

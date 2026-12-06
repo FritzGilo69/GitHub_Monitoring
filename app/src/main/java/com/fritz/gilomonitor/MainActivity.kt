@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             var selectedRepository by rememberSaveable { mutableStateOf<String?>(null) }
+            var selectedInitialPullMergeTab by remember { mutableStateOf<Int?>(null) }
             var settingsOpen by rememberSaveable { mutableStateOf(false) }
             var themeMode by remember { mutableStateOf(GitMonUiPreferences.loadTheme(this@MainActivity)) }
             var compactLayout by remember { mutableStateOf(GitMonUiPreferences.loadCompact(this@MainActivity)) }
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
                 if (settingsOpen) {
                     settingsOpen = false
                 } else {
+                    selectedInitialPullMergeTab = null
                     selectedRepository = null
                 }
             }
@@ -138,14 +140,28 @@ class MainActivity : ComponentActivity() {
                         onBack = { settingsOpen = false }
                     )
                     selectedRepository == null -> Dashboard(
-                        onRepositoryClick = { selectedRepository = it },
+                        onRepositoryClick = {
+                            selectedInitialPullMergeTab = null
+                            selectedRepository = it
+                        },
+                        onPullMergeClick = { repoName, tab ->
+                            selectedInitialPullMergeTab = tab
+                            selectedRepository = repoName
+                        },
                         onSettings = { settingsOpen = true }
                     )
                     else -> RepositoryDetailScreen(
                         repository = selectedRepository!!,
-                        onBack = { selectedRepository = null },
+                        onBack = {
+                            selectedInitialPullMergeTab = null
+                            selectedRepository = null
+                        },
                         onSettings = { settingsOpen = true },
-                        onOpenRepository = { selectedRepository = it }
+                        onOpenRepository = {
+                            selectedInitialPullMergeTab = null
+                            selectedRepository = it
+                        },
+                        initialPullMergeTab = selectedInitialPullMergeTab
                     )
                 }
             }
@@ -234,7 +250,11 @@ private fun GitMonTheme(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Unit) {
+private fun Dashboard(
+    onRepositoryClick: (String) -> Unit,
+    onPullMergeClick: (String, Int) -> Unit,
+    onSettings: () -> Unit
+) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -669,6 +689,20 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                                         onDismissRequest = { menuExpanded = false }
                                     ) {
                                         DropdownMenuItem(
+                                            text = { Text("Pull Updates (AI Sync)") },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onPullMergeClick(name, 0)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Merge Branches / PR") },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onPullMergeClick(name, 1)
+                                            }
+                                        )
+                                        DropdownMenuItem(
                                             text = {
                                                 Text(
                                                     if (downloadingRepoName == name) "Downloading locally…"
@@ -685,16 +719,27 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                                                     scope.launch {
                                                         try {
                                                             val savedToken = runCatching { TokenStore(context).getToken() }.getOrNull()
+                                                            val preserveSet = if (!localRepoPath.isNullOrBlank() && File(localRepoPath).exists()) {
+                                                                cache.getStringSet("local_edited_paths:$name", emptySet()).orEmpty()
+                                                            } else emptySet()
+                                                            val remoteSha = runCatching {
+                                                                GitHubApiFactory.create(savedToken)
+                                                                    .branchDetail(repoParts[0], repoParts[1], android.net.Uri.encode(branch, "/"))
+                                                                    .commit?.sha
+                                                            }.getOrNull()
                                                             val copy = ArtifactDownloader.downloadRepoLocally(
-                                                                context, savedToken, repoParts[0], repoParts[1], branch
+                                                                context, savedToken, repoParts[0], repoParts[1], branch, preserveSet
                                                             )
-                                                            cache.edit()
+                                                            val editor = cache.edit()
                                                                 .putString("local_repo_path:$name", copy.localDir.absolutePath)
                                                                 .putInt("local_repo_files:$name", copy.fileCount)
                                                                 .putString("local_repo_branch:$name", branch)
                                                                 .putString("local_repo_zip_uri:$name", copy.zipUri.toString())
                                                                 .putString("local_repo_zip_loc:$name", copy.zipLocation)
-                                                                .apply()
+                                                            if (!remoteSha.isNullOrBlank()) {
+                                                                editor.putString("local_repo_sha:$name", remoteSha)
+                                                            }
+                                                            editor.apply()
                                                             refreshVersion++
                                                             localCopyViewer = Triple(name, branch, copy)
                                                         } catch (failure: Throwable) {
@@ -1053,16 +1098,25 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                     scope.launch {
                         try {
                             val savedToken = runCatching { TokenStore(context).getToken() }.getOrNull()
+                            val preserveSet = cache.getStringSet("local_edited_paths:$repoName", emptySet()).orEmpty()
+                            val remoteSha = runCatching {
+                                GitHubApiFactory.create(savedToken)
+                                    .branchDetail(repoParts[0], repoParts[1], android.net.Uri.encode(repoBranch, "/"))
+                                    .commit?.sha
+                            }.getOrNull()
                             val updated = ArtifactDownloader.downloadRepoLocally(
-                                context, savedToken, repoParts[0], repoParts[1], repoBranch
+                                context, savedToken, repoParts[0], repoParts[1], repoBranch, preserveSet
                             )
-                            cache.edit()
+                            val editor = cache.edit()
                                 .putString("local_repo_path:$repoName", updated.localDir.absolutePath)
                                 .putInt("local_repo_files:$repoName", updated.fileCount)
                                 .putString("local_repo_branch:$repoName", repoBranch)
                                 .putString("local_repo_zip_uri:$repoName", updated.zipUri.toString())
                                 .putString("local_repo_zip_loc:$repoName", updated.zipLocation)
-                                .apply()
+                            if (!remoteSha.isNullOrBlank()) {
+                                editor.putString("local_repo_sha:$repoName", remoteSha)
+                            }
+                            editor.apply()
                             refreshVersion++
                             localCopyViewer = Triple(repoName, repoBranch, updated)
                         } catch (failure: Throwable) {
@@ -1082,6 +1136,7 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                     .remove("local_repo_zip_uri:$repoName")
                     .remove("local_repo_zip_loc:$repoName")
                     .remove("local_edited_paths:$repoName")
+                    .remove("local_repo_sha:$repoName")
                     .apply()
                 localCopyViewer = null
                 refreshVersion++
@@ -1091,6 +1146,10 @@ private fun Dashboard(onRepositoryClick: (String) -> Unit, onSettings: () -> Uni
                 cache.edit().putString("branch:$repoName", pushedBranch).apply()
                 refreshVersion++
                 SyncScheduler.refresh(context)
+            },
+            onOpenPullMerge = {
+                localCopyViewer = null
+                onPullMergeClick(repoName, 0)
             },
             onNeedToken = {
                 localCopyViewer = null

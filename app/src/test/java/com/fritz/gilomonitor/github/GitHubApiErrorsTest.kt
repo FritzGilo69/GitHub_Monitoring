@@ -46,5 +46,9 @@ class GitHubApiErrorsTest {
         val invalidMsg = githubWorkflowHttpError("creating branch", 422, """{"message":"Reference already exists"}""")
         assertTrue(invalidMsg.contains("HTTP 422"))
         assertTrue(invalidMsg.contains("already exists"))
+
+        val mergeConflictMsg = githubWorkflowHttpError("merging 'ai-branch' into 'main'", 409, """{"message":"Merge conflict"}""")
+        assertTrue(mergeConflictMsg.contains("HTTP 409"))
+        assertTrue(mergeConflictMsg.contains("merge conflict"))
     }
 }
