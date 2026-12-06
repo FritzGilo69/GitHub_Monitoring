@@ -10,7 +10,8 @@ fun aggregateTileStatus(
     states.any { it == BuildState.BUILDING.name } -> "Building"
     states.any { it == BuildState.FAILED.name } -> "Build failed"
     states.any { it == BuildState.CANCELLED.name } -> "Cancelled"
-    states.isNotEmpty() && states.all { it == BuildState.PASSED.name } -> "All passed"
+    states.any { it == BuildState.PASSED.name } &&
+        states.all { it == BuildState.PASSED.name || it == BuildState.NO_RECENT_BUILDS.name } -> "All passed"
     authRequired -> "Authentication required"
     rateLimited -> "Rate limited"
     states.any { it == "PERMISSION_DENIED" } -> "Permission denied"

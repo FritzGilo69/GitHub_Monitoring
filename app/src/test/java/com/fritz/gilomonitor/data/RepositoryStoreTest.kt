@@ -1,7 +1,9 @@
 package com.fritz.gilomonitor.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RepositoryStoreTest {
@@ -25,5 +27,16 @@ class RepositoryStoreTest {
         assertNull(RepositoryStore.normalize("https://github.com/octocat"))
         assertNull(RepositoryStore.normalize("https://example.com/octocat/Hello-World"))
         assertNull(RepositoryStore.normalize("owner/../repo"))
+    }
+
+    @Test fun matchesRepoAndBranchScopedCacheKeysWithoutColliding() {
+        assertTrue(RepositoryStore.isRepositoryCacheKey("state:octocat/Hello-World", "octocat/Hello-World"))
+        assertTrue(RepositoryStore.isRepositoryCacheKey("branch_state:octocat/Hello-World:main", "octocat/Hello-World"))
+        assertTrue(RepositoryStore.isRepositoryCacheKey("notified_failure_run:Octocat/Hello-World:feature/ci", "octocat/Hello-World"))
+        assertTrue(RepositoryStore.isRepositoryCacheKey("apk:octocat/Hello-World:42", "octocat/Hello-World"))
+
+        assertFalse(RepositoryStore.isRepositoryCacheKey("names", "octocat/Hello-World"))
+        assertFalse(RepositoryStore.isRepositoryCacheKey("state:octocat/Hello-World-2", "octocat/Hello-World"))
+        assertFalse(RepositoryStore.isRepositoryCacheKey("branch_state:octocat/Hello-World-2:main", "octocat/Hello-World"))
     }
 }
