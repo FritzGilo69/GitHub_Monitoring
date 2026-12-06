@@ -1163,6 +1163,10 @@ fun LocalRepoCopyDialog(
         context.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE)
             .getString("local_repo_sha:$repository", null)
     }
+    val lastPulledAt = remember(localDirPath, repository) {
+        context.getSharedPreferences("gitmon_repositories", Context.MODE_PRIVATE)
+            .getLong("local_repo_pulled_at:$repository", 0L)
+    }
     val rootDir = remember(localDirPath) { File(localDirPath) }
     var currentDir by remember(localDirPath) { mutableStateOf(rootDir) }
     var query by remember(localDirPath) { mutableStateOf("") }
@@ -1197,9 +1201,16 @@ fun LocalRepoCopyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Branch: $branch" + (lastPulledSha?.let { " (${it.take(7)})" }.orEmpty()) + " · $fileCount files saved on your phone",
+                    "Branch: $branch" + (lastPulledSha?.let { " (${it.take(7)})" }.orEmpty()) + " · $fileCount files saved on phone",
                     style = MaterialTheme.typography.bodySmall
                 )
+                formatEpochTimestamp(lastPulledAt)?.let { pulledText ->
+                    Text(
+                        "Pulled: $pulledText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 zipLocation?.let {
                     Text(
                         "ZIP saved in: $it",
@@ -1261,13 +1272,24 @@ fun LocalRepoCopyDialog(
                                 .padding(vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                (if (entry.isDirectory) "${entry.name}/" else entry.name) +
-                                    if (isEdited) " (edited)" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isEdited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
+                            val modTime = remember(entry) {
+                                if (entry.isDirectory) null else formatEpochTimestamp(entry.lastModified())
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    (if (entry.isDirectory) "${entry.name}/" else entry.name) +
+                                        if (isEdited) " (edited)" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isEdited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (modTime != null) {
+                                    Text(
+                                        modTime,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                             Text(
                                 if (entry.isDirectory) "Folder" else "${(entry.length() / 1024).coerceAtLeast(1)} KB",
                                 style = MaterialTheme.typography.labelSmall,

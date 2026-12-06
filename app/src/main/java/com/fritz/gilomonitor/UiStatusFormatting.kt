@@ -58,6 +58,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 const val CLASSIC_PAT_URL =
     "https://github.com/settings/tokens/new?scopes=repo,workflow&description=GitMon"
@@ -249,6 +255,48 @@ fun friendlyEventLabel(event: String?): String = when (event) {
     "schedule" -> "Scheduled"
     null, "" -> "Build"
     else -> event.replace('_', ' ')
+}
+
+private val detailedDateFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", Locale.getDefault())
+
+fun formatRelativeAge(epochMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+    val diffMs = (nowMillis - epochMillis).coerceAtLeast(0L)
+    val minutes = TimeUnit.MILLISECONDS.toMinutes(diffMs)
+    val hours = TimeUnit.MILLISECONDS.toHours(diffMs)
+    val days = TimeUnit.MILLISECONDS.toDays(diffMs)
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "${minutes}m ago"
+        hours < 24 -> "${hours}h ago"
+        days < 30 -> "${days}d ago"
+        days < 365 -> "${days / 30}mo ago"
+        else -> "${days / 365}y ago"
+    }
+}
+
+fun formatEpochTimestamp(
+    epochMillis: Long,
+    nowMillis: Long = System.currentTimeMillis(),
+    zoneId: ZoneId = ZoneId.systemDefault()
+): String? {
+    if (epochMillis <= 0L) return null
+    val formatted = runCatching {
+        Instant.ofEpochMilli(epochMillis).atZone(zoneId).format(detailedDateFormatter)
+    }.getOrNull() ?: return null
+    return "$formatted (${formatRelativeAge(epochMillis, nowMillis)})"
+}
+
+fun formatGitHubTimestamp(
+    iso8601: String?,
+    nowMillis: Long = System.currentTimeMillis(),
+    zoneId: ZoneId = ZoneId.systemDefault()
+): String? {
+    val raw = iso8601?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val epochMillis = runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }
+        .recoverCatching { Instant.parse(raw).toEpochMilli() }
+        .getOrNull() ?: return raw
+    return formatEpochTimestamp(epochMillis, nowMillis, zoneId)
 }
 
 @Composable

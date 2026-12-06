@@ -638,6 +638,7 @@ private fun Dashboard(
                     val localRepoPath = remember(name, itemRefreshVersion) { cache.getString("local_repo_path:$name", null) }
                     val localRepoFiles = remember(name, itemRefreshVersion) { cache.getInt("local_repo_files:$name", 0) }
                     val localRepoBranch = remember(name, itemRefreshVersion) { cache.getString("local_repo_branch:$name", branch) ?: branch }
+                    val localRepoPulledAt = remember(name, itemRefreshVersion) { cache.getLong("local_repo_pulled_at:$name", 0L) }
 
                     val owner = name.substringBefore('/', "")
                     val shortName = name.substringAfter('/', name)
@@ -647,7 +648,12 @@ private fun Dashboard(
                         append(friendlyStatusUi(state).description)
                         if (failedJobCount > 0) append(" · $failedJobCount failed")
                         if (artifactCount > 0) append(" · $artifactCount downloadable file(s)")
-                        if (!localRepoPath.isNullOrBlank() && localRepoFiles > 0) append(" · Saved locally ($localRepoFiles files)")
+                        if (!localRepoPath.isNullOrBlank() && localRepoFiles > 0) {
+                            val pulledTime = formatEpochTimestamp(localRepoPulledAt)
+                            append(" · Saved locally ($localRepoFiles files")
+                            if (pulledTime != null) append(" · $pulledTime")
+                            append(")")
+                        }
                     }
 
                     Surface(
@@ -736,6 +742,7 @@ private fun Dashboard(
                                                                 .putString("local_repo_branch:$name", branch)
                                                                 .putString("local_repo_zip_uri:$name", copy.zipUri.toString())
                                                                 .putString("local_repo_zip_loc:$name", copy.zipLocation)
+                                                                .putLong("local_repo_pulled_at:$name", System.currentTimeMillis())
                                                             if (!remoteSha.isNullOrBlank()) {
                                                                 editor.putString("local_repo_sha:$name", remoteSha)
                                                             }
@@ -1113,6 +1120,7 @@ private fun Dashboard(
                                 .putString("local_repo_branch:$repoName", repoBranch)
                                 .putString("local_repo_zip_uri:$repoName", updated.zipUri.toString())
                                 .putString("local_repo_zip_loc:$repoName", updated.zipLocation)
+                                .putLong("local_repo_pulled_at:$repoName", System.currentTimeMillis())
                             if (!remoteSha.isNullOrBlank()) {
                                 editor.putString("local_repo_sha:$repoName", remoteSha)
                             }
@@ -1137,6 +1145,7 @@ private fun Dashboard(
                     .remove("local_repo_zip_loc:$repoName")
                     .remove("local_edited_paths:$repoName")
                     .remove("local_repo_sha:$repoName")
+                    .remove("local_repo_pulled_at:$repoName")
                     .apply()
                 localCopyViewer = null
                 refreshVersion++

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -55,12 +56,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fritz.gilomonitor.github.ArtifactDownloader
-import com.fritz.gilomonitor.github.BranchAheadSummary
 import com.fritz.gilomonitor.github.BranchInfo
 import com.fritz.gilomonitor.github.BranchMergeRequest
 import com.fritz.gilomonitor.github.CheckRunInfo
@@ -71,9 +72,9 @@ import com.fritz.gilomonitor.github.CreatePullRequestRequest
 import com.fritz.gilomonitor.github.GitHubApiFactory
 import com.fritz.gilomonitor.github.LocalRepoCopy
 import com.fritz.gilomonitor.github.MergePullRequestRequest
+import com.fritz.gilomonitor.github.PullMergeLogic
 import com.fritz.gilomonitor.github.PullRequestDetail
 import com.fritz.gilomonitor.github.PullRequestInfo
-import com.fritz.gilomonitor.github.PullMergeLogic
 import com.fritz.gilomonitor.github.RepoAppIconFetcher
 import com.fritz.gilomonitor.github.githubWorkflowHttpError
 import com.fritz.gilomonitor.security.TokenStore
@@ -90,11 +91,25 @@ private enum class MergeStrategy(val label: String, val prMethod: String?) {
     PR_REBASE("PR · Rebase", "rebase")
 }
 
+private data class BranchSyncItem(
+    val branchName: String,
+    val aheadBy: Int,
+    val behindBy: Int,
+    val changedFileCount: Int,
+    val latestCommitMessage: String?,
+    val latestCommitDate: String?,
+    val latestCommitAuthor: String?,
+    val isDone: Boolean
+)
+
 private data class MergeOutcomeSummary(
     val title: String,
     val detail: String,
     val targetBranch: String,
     val mergedSha: String?,
+    val completedAtMillis: Long,
+    val deletedSource: Boolean,
+    val pulledLocal: Boolean,
     val localCopy: LocalRepoCopy?
 )
 
@@ -142,7 +157,7 @@ fun PullAndMergeDialog(
     var pullIncomingCompare by remember { mutableStateOf<CompareResponse?>(null) }
     var latestCommitFiles by remember { mutableStateOf<List<CompareFile>>(emptyList()) }
     var pullChecks by remember { mutableStateOf<List<CheckRunInfo>>(emptyList()) }
-    var aheadBranches by remember { mutableStateOf<List<BranchAheadSummary>>(emptyList()) }
+    var branchSyncItems by remember { mutableStateOf<List<BranchSyncItem>>(emptyList()) }
     var scanningBranches by remember { mutableStateOf(false) }
     var preserveLocalEdits by remember { mutableStateOf(true) }
     var pullingNow by remember { mutableStateOf(false) }
@@ -163,6 +178,8 @@ fun PullAndMergeDialog(
     var mergeCompareLoading by remember { mutableStateOf(false) }
     var mergeCompareError by remember { mutableStateOf<String?>(null) }
     var mergeCompare by remember { mutableStateOf<CompareResponse?>(null) }
+    var mergeSourceLatestCommit by remember { mutableStateOf<CommitInfo?>(null) }
+    var mergeTargetLatestCommit by remember { mutableStateOf<CommitInfo?>(null) }
     var mergeSourceChecks by remember { mutableStateOf<List<CheckRunInfo>>(emptyList()) }
     var matchingOpenPr by remember { mutableStateOf<PullRequestDetail?>(null) }
     var mergeStrategy by remember { mutableStateOf(MergeStrategy.DIRECT) }
@@ -178,6 +195,7 @@ fun PullAndMergeDialog(
     var mergeActionError by remember { mutableStateOf<String?>(null) }
     var mergeConflictDetected by remember { mutableStateOf(false) }
     var mergeOutcome by remember { mutableStateOf<MergeOutcomeSummary?>(null) }
+    var mergedBranchesSession by remember { mutableStateOf<Set<String>>(emptySet()) }
     var mergeReloadNonce by remember { mutableIntStateOf(0) }
     var pullReloadNonce by remember { mutableIntStateOf(0) }
 
@@ -186,6 +204,7 @@ fun PullAndMergeDialog(
     val savedLocalPath = prefs.getString("local_repo_path:$repository", null)
     val savedLocalBranch = prefs.getString("local_repo_branch:$repository", null)
     val savedLocalSha = prefs.getString("local_repo_sha:$repository", null)
+    val savedLocalPulledAt = prefs.getLong("local_repo_pulled_at:$repository", 0L)
     val localEditedPaths = remember(repository, pullReloadNonce, mergeReloadNonce) {
         val dir = savedLocalPath?.let(::File)
         prefs.getStringSet("local_edited_paths:$repository", emptySet()).orEmpty()
@@ -225,25 +244,30 @@ fun PullAndMergeDialog(
                 emptyList()
             }
 
-            // Scan other branches for unmerged AI-pushed commits ahead of pullBranch.
             scanningBranches = true
             val candidates = branchNames.filter { it != targetBranch }.take(12)
-            val ahead = mutableListOf<BranchAheadSummary>()
+            val scanned = mutableListOf<BranchSyncItem>()
             for (candidate in candidates) {
                 val cmp = runCatching {
                     api.compareBranches(owner, repo, Uri.encode(targetBranch, "/"), Uri.encode(candidate, "/"))
-                }.getOrNull() ?: continue
-                if (cmp.ahead_by > 0) {
-                    ahead += BranchAheadSummary(
-                        branchName = candidate,
-                        aheadBy = cmp.ahead_by,
-                        behindBy = cmp.behind_by,
-                        changedFileCount = cmp.files.size,
-                        latestCommitMessage = cmp.commits.lastOrNull()?.commit?.message?.lineSequence()?.firstOrNull()
-                    )
-                }
+                }.getOrNull()
+                val latestCandidateCommit = cmp?.commits?.lastOrNull() ?: runCatching {
+                    api.commits(owner, repo, branch = candidate, perPage = 1, page = 1).firstOrNull()
+                }.getOrNull()
+                val ahead = cmp?.ahead_by ?: 0
+                scanned += BranchSyncItem(
+                    branchName = candidate,
+                    aheadBy = ahead,
+                    behindBy = cmp?.behind_by ?: 0,
+                    changedFileCount = cmp?.files?.size ?: 0,
+                    latestCommitMessage = latestCandidateCommit?.commit?.message?.lineSequence()?.firstOrNull(),
+                    latestCommitDate = latestCandidateCommit?.commit?.author?.date,
+                    latestCommitAuthor = latestCandidateCommit?.commit?.author?.name,
+                    isDone = ahead == 0 || candidate in mergedBranchesSession
+                )
             }
-            aheadBranches = ahead
+            // Show branches needing merge first, then done/up-to-date branches
+            branchSyncItems = scanned.sortedWith(compareBy<BranchSyncItem> { it.isDone }.thenByDescending { it.aheadBy })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -262,6 +286,8 @@ fun PullAndMergeDialog(
             mergeCompare = null
             mergeSourceChecks = emptyList()
             matchingOpenPr = null
+            mergeSourceLatestCommit = null
+            mergeTargetLatestCommit = null
             mergeCompareError = if (headBranch == baseBranch) "Choose two different branches to compare & merge." else null
             return
         }
@@ -274,7 +300,15 @@ fun PullAndMergeDialog(
             val cmp = api.compareBranches(owner, repo, Uri.encode(baseBranch, "/"), Uri.encode(headBranch, "/"))
             mergeCompare = cmp
 
-            val headSha = cmp.commits.lastOrNull()?.sha ?: runCatching {
+            val sourceHead = cmp.commits.lastOrNull() ?: runCatching {
+                api.commits(owner, repo, branch = headBranch, perPage = 1, page = 1).firstOrNull()
+            }.getOrNull()
+            mergeSourceLatestCommit = sourceHead
+            mergeTargetLatestCommit = runCatching {
+                api.commits(owner, repo, branch = baseBranch, perPage = 1, page = 1).firstOrNull()
+            }.getOrNull()
+
+            val headSha = sourceHead?.sha ?: runCatching {
                 api.branchDetail(owner, repo, Uri.encode(headBranch, "/")).commit?.sha
             }.getOrNull()
             mergeSourceChecks = headSha?.let { sha ->
@@ -310,7 +344,7 @@ fun PullAndMergeDialog(
         if (activeTab == 1) inspectMergePair(mergeSource.trim(), mergeTarget.trim())
     }
 
-    suspend fun pullBranchToPhone(targetBranch: String, knownSha: String?): LocalRepoCopy {
+    suspend fun pullBranchToPhone(targetBranch: String, knownSha: String?, knownDate: String?): LocalRepoCopy {
         val token = runCatching { TokenStore(context).getToken() }.getOrNull()
         val api = GitHubApiFactory.create(token)
         val shaToStore = knownSha ?: runCatching {
@@ -325,14 +359,19 @@ fun PullAndMergeDialog(
             branch = targetBranch,
             preserveRelativePaths = preserveSet
         )
+        val pulledAt = System.currentTimeMillis()
         val editor = prefs.edit()
             .putString("local_repo_path:$repository", copy.localDir.absolutePath)
             .putInt("local_repo_files:$repository", copy.fileCount)
             .putString("local_repo_branch:$repository", targetBranch)
             .putString("local_repo_zip_uri:$repository", copy.zipUri.toString())
             .putString("local_repo_zip_loc:$repository", copy.zipLocation)
+            .putLong("local_repo_pulled_at:$repository", pulledAt)
         if (!shaToStore.isNullOrBlank()) {
             editor.putString("local_repo_sha:$repository", shaToStore)
+        }
+        if (!knownDate.isNullOrBlank()) {
+            editor.putString("local_repo_remote_date:$repository", knownDate)
         }
         if (!preserveLocalEdits) {
             editor.remove("local_edited_paths:$repository")
@@ -356,10 +395,19 @@ fun PullAndMergeDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Pull & Merge ($repo)") },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Pull & Merge · $repo")
+                Text(
+                    "Sync AI tool pushes, inspect diffs & timestamps, and merge cleanly",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
         text = {
             Column(
-                Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = 580.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TabRow(selectedTabIndex = activeTab) {
@@ -415,43 +463,83 @@ fun PullAndMergeDialog(
                         }
                     }
 
-                    // Sync status card
+                    // Detailed Sync Status Card with Done badge & timestamps
+                    val remoteSha = remoteHeadCommit?.sha
+                    val remoteShort = remoteSha?.take(7) ?: "?"
+                    val remoteDateLabel = formatGitHubTimestamp(remoteHeadCommit?.commit?.author?.date)
+                    val pulledDateLabel = formatEpochTimestamp(savedLocalPulledAt)
+                    val sameBranchLocal = savedLocalBranch == pullBranch
+                    val isUpToDate = sameBranchLocal && !savedLocalSha.isNullOrBlank() && savedLocalSha == remoteSha
+                    val hasIncoming = sameBranchLocal && !savedLocalSha.isNullOrBlank() && remoteSha != null && savedLocalSha != remoteSha
+
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        color = if (isUpToDate) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isUpToDate) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val remoteSha = remoteHeadCommit?.sha
-                            val remoteShort = remoteSha?.take(7) ?: "?"
-                            val localShort = savedLocalSha?.take(7)
-                            val sameBranchLocal = savedLocalBranch == pullBranch
-                            val isUpToDate = sameBranchLocal && !savedLocalSha.isNullOrBlank() && savedLocalSha == remoteSha
-                            val hasIncoming = sameBranchLocal && !savedLocalSha.isNullOrBlank() && remoteSha != null && savedLocalSha != remoteSha
-
-                            Text(
-                                when {
-                                    remoteHeadCommit == null -> "Remote status unknown"
-                                    isUpToDate -> "Up to date with GitHub ($remoteShort)"
-                                    hasIncoming -> {
-                                        val cmp = pullIncomingCompare
-                                        if (cmp != null) "Updates pushed to GitHub: ${cmp.ahead_by} new commit(s), ${cmp.files.size} file(s) changed"
-                                        else "GitHub has newer commit $remoteShort (phone has ${localShort ?: "older"})"
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SyncStatusPill(
+                                    label = when {
+                                        isUpToDate -> "✓ Pulled & Up to Date"
+                                        hasIncoming -> "↓ Update Available"
+                                        savedLocalPath.isNullOrBlank() -> "Not Pulled Yet"
+                                        else -> "Different Branch Locally"
+                                    },
+                                    tint = when {
+                                        isUpToDate -> MaterialTheme.colorScheme.primary
+                                        hasIncoming -> MaterialTheme.colorScheme.secondary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     }
-                                    savedLocalPath.isNullOrBlank() -> "Latest on GitHub: $remoteShort (not yet saved to phone)"
-                                    else -> "Remote $pullBranch at $remoteShort (phone copy is on ${savedLocalBranch ?: "other"})"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (isUpToDate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                            remoteHeadCommit?.let { head ->
-                                val headline = head.commit?.message?.lineSequence()?.firstOrNull().orEmpty()
+                                )
                                 Text(
-                                    "Latest commit: $headline — by ${head.commit?.author?.name ?: "Unknown"}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    remoteShort,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+
+                            remoteHeadCommit?.let { head ->
+                                val headline = head.commit?.message?.lineSequence()?.firstOrNull().orEmpty()
+                                Text(
+                                    "GitHub latest: $headline",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Author: ${head.commit?.author?.name ?: "Unknown"}" +
+                                        (remoteDateLabel?.let { " · $it" }.orEmpty()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (pulledDateLabel != null) {
+                                Text(
+                                    "Last pulled to phone: $pulledDateLabel" +
+                                        (savedLocalBranch?.let { " · branch: $it" }.orEmpty()) +
+                                        (savedLocalSha?.let { " (${it.take(7)})" }.orEmpty()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isUpToDate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    "Not yet downloaded to this phone.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
                             val (checkKey, checkText) = PullMergeLogic.summarizeCheckRuns(pullChecks)
                             Text(
                                 "CI checks: $checkText",
@@ -498,11 +586,15 @@ fun PullAndMergeDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    pullDoneMessage ?: "Pulled ${doneCopy.fileCount} files from '$pullBranch'.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        pullDoneMessage ?: "Pulled ${doneCopy.fileCount} files from '$pullBranch'.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { onOpenLocalCopy(pullBranch, doneCopy) }) {
                                         Text("Browse Files")
@@ -517,82 +609,139 @@ fun PullAndMergeDialog(
                         }
                     }
 
-                    // Other branches with unmerged commits (AI pushes)
+                    // AI / Feature Branches with status, timestamps, and Done badges
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = MaterialTheme.shapes.medium,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("AI / Feature Branches Ahead of '$pullBranch'", style = MaterialTheme.typography.labelLarge)
-                            if (scanningBranches && aheadBranches.isEmpty()) {
-                                Text("Scanning branches for incoming changes…", style = MaterialTheme.typography.bodySmall)
-                            } else if (aheadBranches.isEmpty()) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Branches vs '$pullBranch'", style = MaterialTheme.typography.labelLarge)
+                            if (scanningBranches && branchSyncItems.isEmpty()) {
+                                Text("Checking branches and commit timestamps…", style = MaterialTheme.typography.bodySmall)
+                            } else if (branchSyncItems.isEmpty()) {
                                 Text(
-                                    "No other branches have unmerged commits ahead of '$pullBranch'.",
+                                    "No other branches in this repository.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else {
-                                aheadBranches.forEach { summary ->
+                                branchSyncItems.forEach { item ->
+                                    val dateStr = formatGitHubTimestamp(item.latestCommitDate)
+                                    Surface(
+                                        color = if (item.isDone) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            Modifier.padding(8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        item.branchName,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    SyncStatusPill(
+                                                        label = if (item.isDone) "✓ Merged / Done" else "↑ ${item.aheadBy} ahead",
+                                                        tint = if (item.isDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                                                    )
+                                                }
+                                                item.latestCommitMessage?.let { msg ->
+                                                    Text(
+                                                        msg,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Text(
+                                                    buildString {
+                                                        append(item.latestCommitAuthor ?: "Author")
+                                                        if (dateStr != null) append(" · $dateStr")
+                                                        if (!item.isDone && item.changedFileCount > 0) append(" · ${item.changedFileCount} file(s)")
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (!item.isDone) {
+                                                Button(
+                                                    onClick = {
+                                                        mergeSource = item.branchName
+                                                        mergeTarget = pullBranch
+                                                        if (!mergeMessageEditedByUser) {
+                                                            mergeCommitMessage = PullMergeLogic.buildDefaultMergeCommitMessage(item.branchName, pullBranch)
+                                                        }
+                                                        deleteSourceAfterMerge = item.branchName != defaultBranch
+                                                        mergeOutcome = null
+                                                        mergeActionError = null
+                                                        activeTab = 1
+                                                    }
+                                                ) { Text("Merge") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val relatedPrs = pullRequests.filter { it.base?.ref == pullBranch }.take(6)
+                            if (relatedPrs.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                Text("Pull Requests → $pullBranch", style = MaterialTheme.typography.labelMedium)
+                                relatedPrs.forEach { pr ->
+                                    val prDone = pr.state != "open"
+                                    val prTime = formatGitHubTimestamp(pr.updated_at ?: pr.created_at)
                                     Row(
                                         Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(summary.branchName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    "#${pr.number} ${pr.head?.ref ?: "?"}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                                SyncStatusPill(
+                                                    label = if (prDone) "✓ Done" else "Open",
+                                                    tint = if (prDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                                                )
+                                            }
                                             Text(
-                                                "${summary.aheadBy} ahead · ${summary.changedFileCount} file(s)" +
-                                                    (summary.latestCommitMessage?.let { " · $it" }.orEmpty()),
+                                                pr.title + (prTime?.let { " · $it" }.orEmpty()),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        OutlinedButton(onClick = {
-                                            mergeSource = summary.branchName
-                                            mergeTarget = pullBranch
-                                            if (!mergeMessageEditedByUser) {
-                                                mergeCommitMessage = PullMergeLogic.buildDefaultMergeCommitMessage(summary.branchName, pullBranch)
-                                            }
-                                            deleteSourceAfterMerge = summary.branchName != defaultBranch
-                                            mergeOutcome = null
-                                            mergeActionError = null
-                                            activeTab = 1
-                                        }) { Text("Merge") }
-                                    }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                                }
-                            }
-                            val targetingPrs = pullRequests.filter { it.state == "open" && it.base?.ref == pullBranch }
-                            if (targetingPrs.isNotEmpty()) {
-                                Text("Open Pull Requests → $pullBranch", style = MaterialTheme.typography.labelMedium)
-                                targetingPrs.take(5).forEach { pr ->
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "#${pr.number} ${pr.head?.ref ?: "?"}: ${pr.title}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        TextButton(onClick = {
-                                            mergeSource = pr.head?.ref.orEmpty().ifBlank { mergeSource }
-                                            mergeTarget = pr.base?.ref.orEmpty().ifBlank { pullBranch }
-                                            mergeStrategy = MergeStrategy.PR_MERGE
-                                            if (!mergeMessageEditedByUser) {
-                                                mergeCommitMessage = "Merge PR #${pr.number}: ${pr.title}"
-                                            }
-                                            mergeOutcome = null
-                                            activeTab = 1
-                                        }) { Text("Review") }
+                                        if (!prDone) {
+                                            TextButton(onClick = {
+                                                mergeSource = pr.head?.ref.orEmpty().ifBlank { mergeSource }
+                                                mergeTarget = pr.base?.ref.orEmpty().ifBlank { pullBranch }
+                                                mergeStrategy = MergeStrategy.PR_MERGE
+                                                if (!mergeMessageEditedByUser) {
+                                                    mergeCommitMessage = "Merge PR #${pr.number}: ${pr.title}"
+                                                }
+                                                mergeOutcome = null
+                                                activeTab = 1
+                                            }) { Text("Review") }
+                                        }
                                     }
                                 }
                             }
@@ -611,12 +760,22 @@ fun PullAndMergeDialog(
                         )
                         displayCommits.take(6).forEach { commit ->
                             val headline = commit.commit?.message?.lineSequence()?.firstOrNull() ?: "Commit"
-                            Text(
-                                "• ${commit.sha.take(7)} $headline (${commit.commit?.author?.name ?: "Author"})",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val dateStr = formatGitHubTimestamp(commit.commit?.author?.date)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(headline, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${commit.sha.take(7)} · ${commit.commit?.author?.name ?: "Author"}" +
+                                            (dateStr?.let { " · $it" }.orEmpty()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                         DiffFilesSection(
                             files = displayFiles,
@@ -626,10 +785,21 @@ fun PullAndMergeDialog(
                     }
                 } else {
                     // TAB 1: MERGE BRANCHES / PR
+                    val step2Ready = mergeCompare != null && !mergeCompareLoading
+                    val step3Done = mergeOutcome != null || (mergeCompare != null && mergeCompare!!.ahead_by == 0)
+                    val step4Done = mergeOutcome?.pulledLocal == true
+                    MergeProgressBar(
+                        branchesSelected = mergeSource.isNotBlank() && mergeTarget.isNotBlank() && mergeSource != mergeTarget,
+                        diffChecked = step2Ready,
+                        mergedDone = step3Done,
+                        pulledDone = step4Done
+                    )
+
                     Text("Merge FROM (AI / Source branch)", style = MaterialTheme.typography.labelLarge)
                     if (branchNames.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(branchNames.take(25), key = { "merge-src-$it" }) { candidate ->
+                                val isMergedDone = candidate in mergedBranchesSession
                                 FilterChip(
                                     selected = mergeSource == candidate,
                                     onClick = {
@@ -643,7 +813,7 @@ fun PullAndMergeDialog(
                                             mergeActionError = null
                                         }
                                     },
-                                    label = { Text(candidate) }
+                                    label = { Text(if (isMergedDone) "✓ $candidate" else candidate) }
                                 )
                             }
                         }
@@ -683,6 +853,15 @@ fun PullAndMergeDialog(
                             onClick = { mergeReloadNonce++ }
                         ) { Icon(Icons.Default.Refresh, contentDescription = "Refresh diff") }
                     }
+                    mergeSourceLatestCommit?.let { srcCommit ->
+                        val srcDate = formatGitHubTimestamp(srcCommit.commit?.author?.date)
+                        Text(
+                            "Source latest: ${srcCommit.sha.take(7)} · ${srcCommit.commit?.author?.name ?: "Author"}" +
+                                (srcDate?.let { " · $it" }.orEmpty()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     Text("Merge INTO (Target branch)", style = MaterialTheme.typography.labelLarge)
                     if (branchNames.isNotEmpty()) {
@@ -720,6 +899,15 @@ fun PullAndMergeDialog(
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    mergeTargetLatestCommit?.let { dstCommit ->
+                        val dstDate = formatGitHubTimestamp(dstCommit.commit?.author?.date)
+                        Text(
+                            "Target latest: ${dstCommit.sha.take(7)} · ${dstCommit.commit?.author?.name ?: "Author"}" +
+                                (dstDate?.let { " · $it" }.orEmpty()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     if (mergeCompareLoading || mergingNow) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -737,18 +925,25 @@ fun PullAndMergeDialog(
                     mergeCompare?.let { cmp ->
                         val stats = PullMergeLogic.summarizeDiffStats(cmp.files)
                         val (checkKey, checkText) = PullMergeLogic.summarizeCheckRuns(mergeSourceChecks)
+                        val alreadyDone = cmp.ahead_by == 0
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            color = if (alreadyDone) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(
-                                    if (cmp.ahead_by == 0) "Nothing to merge ($mergeTarget already contains $mergeSource)"
-                                    else "${cmp.ahead_by} commit(s) to merge · ${cmp.behind_by} behind",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (cmp.ahead_by == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (alreadyDone) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                    }
+                                    Text(
+                                        if (alreadyDone) "Done — '$mergeTarget' already has all commits from '$mergeSource'"
+                                        else "${cmp.ahead_by} commit(s) to merge · ${cmp.behind_by} behind",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 Text(
                                     "${stats.fileCount} files (${stats.addedFiles} added, ${stats.modifiedFiles} edited, ${stats.removedFiles} deleted) · +${stats.totalAdditions} / -${stats.totalDeletions}",
                                     style = MaterialTheme.typography.bodySmall
@@ -782,12 +977,22 @@ fun PullAndMergeDialog(
                             Text("Commits from '$mergeSource' (${cmp.commits.size})", style = MaterialTheme.typography.labelLarge)
                             cmp.commits.take(8).forEach { commit ->
                                 val headline = commit.commit?.message?.lineSequence()?.firstOrNull() ?: "Commit"
-                                Text(
-                                    "• ${commit.sha.take(7)} $headline (${commit.commit?.author?.name ?: "Author"})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                val dateStr = formatGitHubTimestamp(commit.commit?.author?.date)
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(headline, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${commit.sha.take(7)} · ${commit.commit?.author?.name ?: "Author"}" +
+                                                (dateStr?.let { " · $it" }.orEmpty()),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -914,6 +1119,17 @@ fun PullAndMergeDialog(
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
                                     Text(result.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SyncStatusPill("✓ Merged", MaterialTheme.colorScheme.primary)
+                                    if (result.deletedSource) SyncStatusPill("✓ Branch Deleted", MaterialTheme.colorScheme.primary)
+                                    if (result.pulledLocal) SyncStatusPill("✓ Pulled Locally", MaterialTheme.colorScheme.primary)
+                                }
+                                formatEpochTimestamp(result.completedAtMillis)?.let { doneTime ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text("Completed: $doneTime", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    }
+                                }
                                 Text(result.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     result.localCopy?.let { copy ->
@@ -946,10 +1162,12 @@ fun PullAndMergeDialog(
                             try {
                                 val target = pullBranch.trim()
                                 val remoteSha = remoteHeadCommit?.sha
-                                val copy = pullBranchToPhone(target, remoteSha)
+                                val remoteDate = remoteHeadCommit?.commit?.author?.date
+                                val copy = pullBranchToPhone(target, remoteSha, remoteDate)
                                 pullDoneCopy = copy
                                 val preservedNote = if (copy.preservedCount > 0) " (kept ${copy.preservedCount} local edited file(s))" else ""
-                                pullDoneMessage = "Pulled '$target' (${copy.fileCount} files)$preservedNote."
+                                val nowText = formatEpochTimestamp(System.currentTimeMillis()) ?: "now"
+                                pullDoneMessage = "Pulled '$target' (${copy.fileCount} files)$preservedNote · $nowText"
                                 onPulledLocalCopy(target, remoteSha, copy)
                                 pullReloadNonce++
                                 Toast.makeText(context, "Pulled latest '$target'!", Toast.LENGTH_SHORT).show()
@@ -1047,6 +1265,8 @@ fun PullAndMergeDialog(
                                         (mergedSha?.let { " · ${it.take(7)}" } ?: "")
                                 }
 
+                                mergedBranchesSession = mergedBranchesSession + headTrim
+
                                 var deletedBranch: String? = null
                                 if (deleteSourceAfterMerge && headTrim != defaultBranch) {
                                     val delResp = runCatching {
@@ -1054,14 +1274,13 @@ fun PullAndMergeDialog(
                                     }.getOrNull()
                                     if (delResp?.isSuccessful == true) {
                                         deletedBranch = headTrim
-                                        summaryDetail += "\nDeleted branch '$headTrim'."
                                     }
                                 }
 
                                 var syncedCopy: LocalRepoCopy? = null
                                 if (pullLocalAfterMerge) {
                                     syncedCopy = runCatching {
-                                        pullBranchToPhone(baseTrim, mergedSha)
+                                        pullBranchToPhone(baseTrim, mergedSha, null)
                                     }.getOrNull()
                                     if (syncedCopy != null) {
                                         summaryDetail += "\nPulled ${syncedCopy.fileCount} files from '$baseTrim' to phone."
@@ -1074,6 +1293,9 @@ fun PullAndMergeDialog(
                                     detail = summaryDetail,
                                     targetBranch = baseTrim,
                                     mergedSha = mergedSha,
+                                    completedAtMillis = System.currentTimeMillis(),
+                                    deletedSource = deletedBranch != null,
+                                    pulledLocal = syncedCopy != null,
                                     localCopy = syncedCopy
                                 )
                                 Toast.makeText(context, "Merged into $baseTrim!", Toast.LENGTH_SHORT).show()
@@ -1104,6 +1326,59 @@ fun PullAndMergeDialog(
             TextButton(enabled = !busy, onClick = onDismiss) { Text("Close") }
         }
     )
+}
+
+@Composable
+private fun SyncStatusPill(label: String, tint: Color) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = tint.copy(alpha = 0.14f)
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = tint,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun MergeProgressBar(
+    branchesSelected: Boolean,
+    diffChecked: Boolean,
+    mergedDone: Boolean,
+    pulledDone: Boolean
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        listOf(
+            "1. Pick" to branchesSelected,
+            "2. Diff" to diffChecked,
+            "3. Merge" to mergedDone,
+            "4. Pull" to pulledDone
+        ).forEach { (stepLabel, done) ->
+            val tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.small,
+                color = tint.copy(alpha = if (done) 0.16f else 0.08f)
+            ) {
+                Text(
+                    if (done) "✓ ${stepLabel.substringAfter(". ")}" else stepLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable

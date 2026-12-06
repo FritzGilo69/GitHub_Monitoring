@@ -272,6 +272,8 @@ fun RepositoryDetailScreen(
     var compareResult by remember { mutableStateOf<CompareResponse?>(null) }
     var comparePicker by remember { mutableStateOf(false) }
     var branchPicker by remember { mutableStateOf(false) }
+    var branchCommitMeta by remember(repository) { mutableStateOf<Map<String, CommitInfo>>(emptyMap()) }
+    var branchMetaLoading by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var sectionWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -399,16 +401,22 @@ fun RepositoryDetailScreen(
                     branch = branch,
                     preserveRelativePaths = preserveSet
                 )
-                val remoteSha = commits.firstOrNull()?.sha ?: runCatching {
+                val remoteCommit = commits.firstOrNull() ?: runCatching {
+                    GitHubApiFactory.create(token).commits(parts[0], parts[1], branch = branch, perPage = 1, page = 1).firstOrNull()
+                }.getOrNull()
+                val remoteSha = remoteCommit?.sha ?: runCatching {
                     GitHubApiFactory.create(token).branchDetail(parts[0], parts[1], Uri.encode(branch, "/")).commit?.sha
                 }.getOrNull()
+                val remoteDate = remoteCommit?.commit?.author?.date
                 val editor = prefs.edit()
                     .putString("local_repo_path:$repository", copy.localDir.absolutePath)
                     .putInt("local_repo_files:$repository", copy.fileCount)
                     .putString("local_repo_branch:$repository", branch)
                     .putString("local_repo_zip_uri:$repository", copy.zipUri.toString())
                     .putString("local_repo_zip_loc:$repository", copy.zipLocation)
+                    .putLong("local_repo_pulled_at:$repository", System.currentTimeMillis())
                 if (!remoteSha.isNullOrBlank()) editor.putString("local_repo_sha:$repository", remoteSha)
+                if (!remoteDate.isNullOrBlank()) editor.putString("local_repo_remote_date:$repository", remoteDate)
                 editor.apply()
                 localRepoVersion++
                 localRepoCopy = copy
@@ -1107,42 +1115,81 @@ fun RepositoryDetailScreen(
                     val savedLocalBranch = remember(localRepoVersion, repository) {
                         prefs.getString("local_repo_branch:$repository", null)
                     }
+                    val savedPulledAt = remember(localRepoVersion, repository) {
+                        prefs.getLong("local_repo_pulled_at:$repository", 0L)
+                    }
                     val remoteHead = commits.firstOrNull()
                     val remoteShort = remoteHead?.sha?.take(7)
+                    val remoteDateStr = formatGitHubTimestamp(remoteHead?.commit?.author?.date)
+                    val pulledAtStr = formatEpochTimestamp(savedPulledAt)
+                    val isUpToDate = !savedLocalSha.isNullOrBlank() && savedLocalBranch == branch && remoteHead?.sha == savedLocalSha
+                    val hasUpdate = !savedLocalSha.isNullOrBlank() && savedLocalBranch == branch && remoteHead?.sha != null && remoteHead.sha != savedLocalSha
                     val openPrCount = pullRequests.count { it.state == "open" }
                     val otherBranchesCount = (branches.size - 1).coerceAtLeast(0)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
+                        border = BorderStroke(
+                            1.dp,
+                            if (isUpToDate) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                        )
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.CallMerge, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                                Column(Modifier.weight(1f)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.AutoMirrored.Filled.CallMerge, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                                     Text("Pull & Merge (AI Sync)", style = MaterialTheme.typography.titleMedium)
+                                }
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = (if (isUpToDate) MaterialTheme.colorScheme.primary else if (hasUpdate) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.14f)
+                                ) {
                                     Text(
-                                        "Pull commits pushed by AI tools, inspect file diffs & conflicts, and merge branches or PRs.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        when {
+                                            isUpToDate -> "✓ Up to date"
+                                            hasUpdate -> "↓ Pull available"
+                                            else -> "Ready to sync"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isUpToDate) MaterialTheme.colorScheme.primary else if (hasUpdate) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
-                            val syncSummary = buildString {
-                                if (remoteShort != null) append("GitHub '$branch': $remoteShort")
-                                else append("Branch: $branch")
-                                if (!savedLocalSha.isNullOrBlank() && savedLocalBranch == branch) {
-                                    if (remoteHead?.sha == savedLocalSha) append(" · Local copy up to date")
-                                    else append(" · Newer commit on GitHub (phone has ${savedLocalSha.take(7)})")
-                                }
-                                if (otherBranchesCount > 0) append(" · $otherBranchesCount other branch(es)")
-                                if (openPrCount > 0) append(" · $openPrCount open PR(s)")
-                            }
                             Text(
-                                syncSummary,
+                                "Pull commits pushed by AI tools, inspect diffs & timestamps, and merge branches or PRs.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                buildString {
+                                    append("GitHub '$branch'")
+                                    if (remoteShort != null) append(" ($remoteShort)")
+                                    if (remoteDateStr != null) append(" · $remoteDateStr")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                buildString {
+                                    if (pulledAtStr != null) {
+                                        append("Last pulled: $pulledAtStr")
+                                        if (!savedLocalBranch.isNullOrBlank()) append(" · $savedLocalBranch")
+                                        if (!savedLocalSha.isNullOrBlank()) append(" (${savedLocalSha.take(7)})")
+                                    } else {
+                                        append("Not yet pulled to this phone")
+                                    }
+                                    if (otherBranchesCount > 0) append(" · $otherBranchesCount other branch(es)")
+                                    if (openPrCount > 0) append(" · $openPrCount open PR(s)")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isUpToDate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
@@ -1420,8 +1467,10 @@ fun RepositoryDetailScreen(
                                         run.name ?: run.display_title ?: "Build",
                                         style = MaterialTheme.typography.titleMedium
                                     )
+                                    val runTime = formatGitHubTimestamp(run.updated_at ?: run.created_at)
                                     Text(
-                                        "#${run.run_number ?: run.id} · ${friendlyEventLabel(run.event)}",
+                                        "#${run.run_number ?: run.id} · ${friendlyEventLabel(run.event)}" +
+                                            (runTime?.let { " · $it" }.orEmpty()),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1829,8 +1878,10 @@ fun RepositoryDetailScreen(
                                     commit.commit?.message?.lineSequence()?.firstOrNull() ?: "Commit",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
+                                val commitTime = formatGitHubTimestamp(commit.commit?.author?.date)
                                 Text(
-                                    "${commit.commit?.author?.name ?: "Unknown author"} · ${commit.sha.take(7)}",
+                                    "${commit.commit?.author?.name ?: "Unknown author"} · ${commit.sha.take(7)}" +
+                                        (commitTime?.let { " · $it" }.orEmpty()),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -2087,8 +2138,10 @@ fun RepositoryDetailScreen(
                                             "#${pr.number} ${pr.title} · ${pr.state}" + (if (pr.draft) " · Draft" else ""),
                                             style = MaterialTheme.typography.bodySmall
                                         )
+                                        val prTime = formatGitHubTimestamp(pr.updated_at ?: pr.created_at)
                                         Text(
-                                            "${pr.head?.ref ?: "?"} → ${pr.base?.ref ?: "?"}",
+                                            "${pr.head?.ref ?: "?"} → ${pr.base?.ref ?: "?"}" +
+                                                (prTime?.let { " · $it" }.orEmpty()),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -2467,6 +2520,8 @@ fun RepositoryDetailScreen(
                     .remove("local_repo_zip_loc:$repository")
                     .remove("local_edited_paths:$repository")
                     .remove("local_repo_sha:$repository")
+                    .remove("local_repo_pulled_at:$repository")
+                    .remove("local_repo_remote_date:$repository")
                     .apply()
                 localRepoCopy = null
                 localRepoVersion++
@@ -3409,59 +3464,110 @@ fun RepositoryDetailScreen(
         confirmButton = { TextButton(onClick = { comparePicker = false }) { Text("Close") } }
     )
 
-    if (branchPicker) AlertDialog(
-        onDismissRequest = { branchPicker = false },
-        title = { Text("Switch Branch") },
-        text = {
-            LazyColumn {
-                items(branches, key = { it.name }) { item ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = {
-                                branch = item.name
-                                prefs.edit().putString("branch:$repository", branch).apply()
-                                compareBranch = null; compareResult = null
-                                expandedRun = null; jobs = emptyList(); artifacts = emptyList()
-                                branchPicker = false
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                if (item.name == branch) "✓  ${item.name}" else item.name,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (item.name != defaultBranch) {
-                            IconButton(
-                                onClick = { branchToDelete = item.name },
-                                modifier = Modifier.size(34.dp)
+    if (branchPicker) {
+        LaunchedEffect(branchPicker, branches.size) {
+            if (parts.size != 2) return@LaunchedEffect
+            branchMetaLoading = true
+            try {
+                val api = GitHubApiFactory.create(runCatching { TokenStore(context).getToken() }.getOrNull())
+                val updated = branchCommitMeta.toMutableMap()
+                for (b in branches.take(25)) {
+                    if (b.name !in updated) {
+                        val c = runCatching {
+                            api.commits(parts[0], parts[1], branch = b.name, perPage = 1, page = 1).firstOrNull()
+                        }.getOrNull()
+                        if (c != null) updated[b.name] = c
+                    }
+                }
+                branchCommitMeta = updated
+            } finally {
+                branchMetaLoading = false
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { branchPicker = false },
+            title = { Text("Switch Branch (${branches.size})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (branchMetaLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(branches, key = { it.name }) { item ->
+                            val commitMeta = branchCommitMeta[item.name]
+                            val metaDate = formatGitHubTimestamp(commitMeta?.commit?.author?.date)
+                            val metaHeadline = commitMeta?.commit?.message?.lineSequence()?.firstOrNull()
+                            val metaSha = (commitMeta?.sha ?: item.commit?.sha)?.take(7)
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable {
+                                        branch = item.name
+                                        prefs.edit().putString("branch:$repository", branch).apply()
+                                        compareBranch = null; compareResult = null
+                                        expandedRun = null; jobs = emptyList(); artifacts = emptyList()
+                                        branchPicker = false
+                                    }
+                                    .padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "Delete ${item.name}",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        if (item.name == branch) "✓  ${item.name}" else item.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (item.name == branch) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (item.name == branch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val subLine = listOfNotNull(
+                                        metaDate,
+                                        metaSha,
+                                        commitMeta?.commit?.author?.name
+                                    ).joinToString(" · ")
+                                    if (subLine.isNotBlank()) {
+                                        Text(
+                                            subLine,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (!metaHeadline.isNullOrBlank()) {
+                                        Text(
+                                            metaHeadline,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (item.name != defaultBranch) {
+                                    IconButton(
+                                        onClick = { branchToDelete = item.name },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Delete ${item.name}",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                        if (hasMoreBranches) item {
+                            TextButton(
+                                enabled = loadingMore == null,
+                                onClick = { scope.launch { loadNextPage("branches") } },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (loadingMore == "branches") "Loading…" else "Load more branches")
                             }
                         }
                     }
                 }
-                if (hasMoreBranches) item {
-                    TextButton(
-                        enabled = loadingMore == null,
-                        onClick = { scope.launch { loadNextPage("branches") } },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (loadingMore == "branches") "Loading…" else "Load more branches")
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { branchPicker = false }) { Text("Close") } }
-    )
+            },
+            confirmButton = { TextButton(onClick = { branchPicker = false }) { Text("Close") } }
+        )
+    }
 
     branchToDelete?.let { targetBranch ->
         AlertDialog(
