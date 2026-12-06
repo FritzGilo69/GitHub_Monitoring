@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
@@ -643,6 +645,7 @@ private fun Dashboard(
                     val owner = name.substringBefore('/', "")
                     val shortName = name.substringAfter('/', name)
                     var menuExpanded by remember { mutableStateOf(false) }
+                    var detailsExpanded by rememberSaveable(name, compactLayout) { mutableStateOf(!compactLayout) }
 
                     val summaryLine = buildString {
                         append(friendlyStatusUi(state).description)
@@ -686,6 +689,15 @@ private fun Dashboard(
                                     )
                                 }
                                 StatusBadge(state)
+                                IconButton(
+                                    onClick = { detailsExpanded = !detailsExpanded },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = if (detailsExpanded) "Hide details for $shortName" else "Show details for $shortName"
+                                    )
+                                }
                                 Box {
                                     IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
                                         Icon(Icons.Default.MoreVert, contentDescription = "More options for $shortName")
@@ -828,40 +840,41 @@ private fun Dashboard(
                                 }
                             }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    runName?.let { "$it · $summaryLine" } ?: summaryLine,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                commitMessage?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { headline ->
+                            if (detailsExpanded) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
-                                        "Last change: $headline",
+                                        runName?.let { "$it · $summaryLine" } ?: summaryLine,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
+                                    commitMessage?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { headline ->
+                                        Text(
+                                            "Last change: $headline",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Button(
-                                    onClick = { onRepositoryClick(name) },
-                                    modifier = Modifier.weight(1f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Open")
-                                }
-                                if (!url.isNullOrBlank()) {
-                                    OutlinedButton(
-                                        onClick = { runCatching { uriHandler.openUri(url) } },
+                                    Button(
+                                        onClick = { onRepositoryClick(name) },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("GitHub")
+                                        Text("Open")
+                                    }
+                                    if (!url.isNullOrBlank()) {
+                                        OutlinedButton(
+                                            onClick = { runCatching { uriHandler.openUri(url) } },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("GitHub")
+                                        }
                                     }
                                 }
                             }

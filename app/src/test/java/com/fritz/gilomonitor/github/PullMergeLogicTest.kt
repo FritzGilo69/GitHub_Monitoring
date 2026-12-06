@@ -17,6 +17,12 @@ class PullMergeLogicTest {
         assertEquals("Merge branch 'ai/fix-login' into main", PullMergeLogic.buildDefaultMergeCommitMessage("ai/fix-login", "main"))
     }
 
+    @Test fun mergeRequiresAConfirmedComparisonWithCommitsAhead() {
+        assertTrue(!PullMergeLogic.hasCommitsToMerge(null))
+        assertTrue(!PullMergeLogic.hasCommitsToMerge(CompareResponse(status = "identical", ahead_by = 0)))
+        assertTrue(PullMergeLogic.hasCommitsToMerge(CompareResponse(status = "ahead", ahead_by = 2)))
+    }
+
     @Test fun summarizesDiffStatsAndCheckRunsAccurately() {
         val files = listOf(
             CompareFile("A.kt", "added", additions = 40, deletions = 0),
