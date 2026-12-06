@@ -10,7 +10,7 @@ fun aggregateBranchStatus(states: Collection<String>): String {
         states.any { it == "AUTH_REQUIRED" } -> "AUTH_REQUIRED"
         states.any { it == "PERMISSION_DENIED" } -> "PERMISSION_DENIED"
         states.any { it == "OFFLINE" || it == "SYNC_ERROR" } -> "SYNC_ERROR"
-        states.all { it == "PASSED" } -> "PASSED"
+        states.any { it == "PASSED" } && states.all { it == "PASSED" || it == "NO_RECENT_BUILDS" } -> "PASSED"
         states.all { it == "NO_RECENT_BUILDS" } -> "NO_RECENT_BUILDS"
         else -> "UNKNOWN"
     }

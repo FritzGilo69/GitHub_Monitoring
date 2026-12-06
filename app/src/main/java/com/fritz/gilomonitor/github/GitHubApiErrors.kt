@@ -26,21 +26,69 @@ private fun parseGitHubError(responseBody: String?): GitHubErrorDetails {
 fun githubWorkflowHttpError(operation: String, code: Int, responseBody: String?): String {
     val details = parseGitHubError(responseBody)
     val reason = details.message?.let { ": $it" }.orEmpty()
+    val isWorkflowOp = operation.contains("workflow", ignoreCase = true) ||
+        operation.contains("build", ignoreCase = true)
+    val isVisibilityOp = operation.contains("visibility", ignoreCase = true) ||
+        operation.contains("private", ignoreCase = true)
+    val isGitWriteOp = operation.contains("branch", ignoreCase = true) ||
+        operation.contains("file", ignoreCase = true) ||
+        operation.contains("push", ignoreCase = true) ||
+        operation.contains("upload", ignoreCase = true) ||
+        operation.contains("fork", ignoreCase = true) ||
+        operation.contains("pull request", ignoreCase = true) ||
+        operation.contains("merg", ignoreCase = true) ||
+        operation.contains("version", ignoreCase = true)
     return when (code) {
         401 -> "GitHub rejected $operation (HTTP 401). The saved token is invalid, expired, or revoked. Reconnect GitHub with a valid token."
         403 -> buildString {
             append("GitHub denied $operation (HTTP 403)")
             append(reason)
             append(".\n\n")
-            append("For a fine-grained PAT, select this repository and grant Actions: Read and write. ")
-            append("For a classic PAT, grant the repo scope. A token that only reads Actions cannot start a workflow.")
+            when {
+                isVisibilityOp -> {
+                    append("For a fine-grained PAT, grant Administration: Read and write on this repository. ")
+                    append("For a classic PAT, grant the repo scope. Note that forked public repositories cannot be changed to private on GitHub.")
+                }
+                isGitWriteOp && !isWorkflowOp -> {
+                    append("For a fine-grained PAT, grant Contents: Read and write (and Pull requests: Read and write for PRs). ")
+                    append("For a classic PAT, grant the repo scope (plus 'workflow' if editing .github/workflows files).")
+                }
+                else -> {
+                    append("For a fine-grained PAT, select this repository and grant Actions: Read and write. ")
+                    append("For a classic PAT, grant the repo scope. A token that only reads Actions cannot start a workflow.")
+                }
+            }
             if (operation.contains("workflow file", ignoreCase = true)) {
                 append(" Updating a workflow file also requires Workflows: write (and Contents: write for the repository file API).")
             }
-            append("\n\nIf those permissions are already present, check that Actions is enabled for the repository and that organization SSO or repository policies are not blocking the token.")
+            append("\n\nIf those permissions are already present, check repository branch protection rules or organization policies.")
             details.documentationUrl?.let { append("\n\nGitHub details: $it") }
         }
-        404 -> "GitHub returned HTTP 404 while $operation. Verify the repository, workflow, and selected branch, and make sure the token can access this repository."
+        404 -> "GitHub returned HTTP 404 while $operation$reason. Verify the repository, selected branch, and that your token has access."
+        409 -> buildString {
+            append("GitHub reported a conflict while $operation (HTTP 409)")
+            append(reason)
+            append(".")
+            when {
+                details.message?.contains("empty", ignoreCase = true) == true -> {
+                    append(" Push or upload a file first so the repository has an initial commit and branch.")
+                }
+                operation.contains("merg", ignoreCase = true) -> {
+                    append(" Both branches changed the same lines in one or more files. Open on GitHub or create a Pull Request to resolve the merge conflict.")
+                }
+                else -> {
+                    append(" Another commit may have updated the file or branch — refresh and try again.")
+                }
+            }
+        }
+        422 -> buildString {
+            append("GitHub could not apply $operation (HTTP 422)")
+            append(reason)
+            append(".")
+            if (isGitWriteOp) {
+                append(" Check whether the branch name already exists, is protected, or points to an invalid source branch.")
+            }
+        }
         else -> buildString {
             append("GitHub rejected $operation (HTTP $code)")
             append(reason)

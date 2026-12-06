@@ -44,10 +44,15 @@ suspend fun inspectGitHubToken(api: GitHubApi): GitHubAuthDiagnostics {
                 scopes = scopes,
                 acceptedScopes = accepted,
                 rateLimitRemaining = headers["X-RateLimit-Remaining"],
-                message = if (scopes.isEmpty()) {
-                    "Token is valid. GitHub did not expose classic OAuth scopes; fine-grained token permissions must be checked in GitHub settings."
-                } else {
-                    "Token is valid. Reported classic scopes: ${scopes.joinToString()}."
+                message = when {
+                    scopes.isEmpty() ->
+                        "Token is valid. Fine-grained token permissions are not exposed here; Build APK requires Actions: Read and write (or use a Classic PAT with 'repo' + 'workflow' scopes for personal use)."
+                    "repo" !in scopes ->
+                        "Token is valid, but lacks the 'repo' scope (reported: ${scopes.joinToString()}). Build APK will return HTTP 403 unless you add the 'repo' scope."
+                    "workflow" !in scopes ->
+                        "Token is valid with 'repo' scope (Build APK works). Note: creating new workflow files also requires the 'workflow' scope."
+                    else ->
+                        "Token is valid with full build permissions (${scopes.joinToString()})."
                 }
             )
         }

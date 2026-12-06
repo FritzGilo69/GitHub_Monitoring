@@ -15,6 +15,7 @@ class StatusAggregationTest {
     }
     @Test fun neutralAndSkippedAreRepresentedAsPassedByNormalizer() {
         assertEquals("All passed", aggregateTileStatus(listOf("PASSED", "PASSED")))
+        assertEquals("All passed", aggregateTileStatus(listOf("PASSED", "NO_RECENT_BUILDS")))
     }
     @Test fun authRateLimitPermissionAndSyncErrorsRemainDistinct() {
         assertEquals("Authentication required", aggregateTileStatus(emptyList(), authRequired = true))
